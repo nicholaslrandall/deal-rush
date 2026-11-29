@@ -30,6 +30,7 @@ const $ = s => document.querySelector(s);
 const S = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
 const roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 
+let seen = new Set(), seenNext = new Set(), firstPaint = true, lastSeq = 0, lastTurn = null, lastWinner = null, prevBank = {};
 let ws, lobby = null, V = null, myId = null, botCount = S.get('dr_bots') || 2, sel = new Set(), paySel = new Set(), payKey = '';
 
 // click handler registry: m = main screen, d = modal
@@ -73,6 +74,7 @@ function rentTable(color, compact) {
   return `<div class="rents" style="--b:${k.hex}">${k.rent.map((r, i) => `<div class="rr ${i === k.rent.length - 1 ? 'full' : ''}"><span class="n">${compact ? `<i></i>×${i + 1}` : '<i></i>'.repeat(i + 1)}</span><span class="dl"></span><b class="${k.dark ? 'dark' : ''}">${r}M</b></div>`).join('')}</div>`;
 }
 function cardHTML(c, cls = '', attrs = '') {
+  if (c.id) { if (!firstPaint && !seen.has(c.id) && !/sel/.test(cls)) cls += ' fresh'; seenNext.add(c.id); }
   const v = c.value ? `<div class="cv">${c.value}M</div>` : '';
   if (c.type === 'money')
     return `<div class="card money m${c.value} ${cls}" ${attrs}><div class="inner"><div class="cv">${c.value}M</div><div class="mcirc"><b>${c.value}</b><small>M</small></div><div class="cv br">${c.value}M</div></div></div>`;
@@ -94,6 +96,14 @@ function cardHTML(c, cls = '', attrs = '') {
   return `<div class="card action ${cls}" ${attrs} style="--a:${k.a};--a2:${k.a2}"><div class="inner">${v}<div class="actlbl">ACTION</div><div class="circ"><b>${esc(c.name)}</b><small>${c.value}M</small></div><div class="desc">${k.d}</div></div></div>`;
 }
 const backHTML = () => `<div class="card back"><div class="inner"><b>DEAL<br>RUSH</b></div></div>`;
+function miniSet(o, color) {
+  const g = o.sets[color], k = COLORS[color], full = o.complete.includes(color);
+  const cards = g.cards.map(c => { const bg = c.type === 'wild' && !c.any ? `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)` : c.any ? 'conic-gradient(#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : k.hex;
+    return `<i class="${seen.has(c.id) || firstPaint ? '' : 'fresh'}" style="--bg:${bg}" title="${esc(cname(c))}"></i>`; });
+  g.cards.forEach(c => seenNext.add(c.id));
+  return `<div class="ms ${full ? 'full' : ''}" title="${k.label}">${cards.join('')}${g.house ? '<em>🏠</em>' : ''}${g.hotel ? '<em>🏨</em>' : ''}<span>${Math.min(g.cards.length, k.size)}/${k.size}</span></div>`;
+}
+function bump(o) { const v = sum(o.bank), was = prevBank[o.id]; prevBank[o.id] = v; return was !== undefined && was !== v ? (v > was ? 'up' : 'down') : ''; }
 function stackHTML(p, color, clickable) {
   const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
   const items = [...g.cards, g.house, g.hotel].filter(Boolean);
@@ -108,8 +118,11 @@ function stackHTML(p, color, clickable) {
 function render() {
   cur = 'm'; REG.m = [];
   const app = $('#app');
+  seenNext = new Set(seen);
   app.innerHTML = !lobby ? homeHTML() : !V ? lobbyHTML() : gameHTML();
+  seen = seenNext; firstPaint = !V;
   cur = 'd';
+  if (V) effects();
 }
 function getName() { const el = $('#name'); const n = (el ? el.value : S.get('dr_name') || '').trim().slice(0, 16) || 'Player'; S.set('dr_name', n); return n; }
 function homeHTML() {
@@ -166,8 +179,9 @@ function gameHTML() {
   const stars = n => `<span class="stars">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
   let h = `<div class="game"><div class="opps">${opps.map(o => `<div class="opp ${V.turn === o.id ? 'active' : ''}" ${on(() => showPlayer(o))}>
       <div class="oname">${o.bot ? '🤖 ' : ''}${esc(o.name)}</div>
-      <div class="ometa"><span>🂠 <b>${o.handCount}</b></span><span>💰 <b>${sum(o.bank)}M</b></span>${stars(o.complete.length)}</div>
-      <div class="schips">${ORDER.filter(c => o.sets[c]).map(c => `<span class="schip ${o.complete.includes(c) ? 'full' : ''}" style="background:${COLORS[c].hex}">${Math.min(o.sets[c].cards.length, COLORS[c].size)}/${COLORS[c].size}</span>`).join('') || '<span class="nothing" style="font-size:11px">No properties</span>'}</div>
+      <div class="ometa"><span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span class="cash ${bump(o)}">$<b>${sum(o.bank)}M</b></span>${stars(o.complete.length)}</div>
+      <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => miniSet(o, c)).join('') || '<span class="nothing" style="font-size:11px">No properties yet</span>'}</div>
+      <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
     </div>`).join('')}</div>`;
   h += `<div class="status"><div class="turnpill ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? ` <span class="plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
     <div class="logline" ${on(showLog)}>${esc(V.log[V.log.length - 1] || '')}</div></div>`;
@@ -177,7 +191,7 @@ function gameHTML() {
     <div class="mine-h"><span>Your properties ${stars(me.complete.length)}</span><b>${me.complete.length}/3 sets</b></div>
     <div class="sets">${ORDER.filter(c => me.sets[c]).map(c => stackHTML(me, c, canPlay)).join('') || '<span class="nothing">Play property cards to build sets</span>'}</div>
     <div class="mine-h"><span>Your bank</span><b>${sum(me.bank)}M</b></div>
-    <div class="bankpile" ${on(() => showCards('Your bank', me.bank))}><div class="amt">${sum(me.bank)}M</div><div class="bankmini">${me.bank.map(c => `<span>${c.value}M</span>`).join('') || '<span class="nothing" style="background:none">Empty</span>'}</div></div>
+    <div class="bankpile" ${on(() => showCards('Your bank', me.bank))}><div class="amt ${bump(me)}">${sum(me.bank)}M</div><div class="bankmini">${me.bank.map(c => `<span>${c.value}M</span>`).join('') || '<span class="nothing" style="background:none">Empty</span>'}</div></div>
   </div>`;
   // waiting / discard bars
   let bar = '';
@@ -220,7 +234,7 @@ function promptHTML(me) {
       <button class="opt" ${on(() => move({ type: 'respond', nope: false }))}>${counter ? 'Let it go' : 'Accept'}</button></div></div></div>`;
   }
   if (pd.stage === 'pay' && target === myId) {
-    const key = pd.actor + pd.idx + pd.amount; if (key !== payKey) { payKey = key; paySel = new Set(); }
+    const key = pd.uid + '-' + pd.idx; if (key !== payKey) { payKey = key; paySel = new Set(); }
     const items = [...me.bank.map(c => ({ c, g: 'Bank' }))];
     for (const col of ORDER) if (me.sets[col]) { const g = me.sets[col]; [...g.cards, g.house, g.hotel].filter(Boolean).forEach(c => items.push({ c, g: COLORS[col].label + (me.complete.includes(col) ? ' ★' : '') })); }
     const pay = items.filter(x => x.c.value > 0), tot = sum(pay.filter(x => paySel.has(x.c.id)).map(x => x.c)), ok = tot >= pd.amount || paySel.size === pay.length;
@@ -228,7 +242,7 @@ function promptHTML(me) {
     return `<div class="prompt"><div class="sheet"><h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay. No change is given.</div>
       ${Object.entries(groups).map(([g, cs]) => `<div class="pgroup"><h4>${esc(g)}</h4><div class="pickgrid">${cs.map(c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(() => { paySel.has(c.id) ? paySel.delete(c.id) : paySel.add(c.id); render(); }))).join('')}</div></div>`).join('')}
       <div class="paytotal ${ok ? 'ok' : ''}">${tot}M / ${pd.amount}M</div>
-      <div class="opts"><button class="opt primary" ${ok ? '' : 'disabled style="opacity:.4"'} ${on(() => ok && move({ type: 'pay', cards: [...paySel] }))}>Pay ${tot}M</button></div></div></div>`;
+      <div class="opts"><button class="opt primary" ${ok ? '' : 'disabled style="opacity:.4"'} ${on(() => ok && move({ type: 'pay', cards: [...paySel].filter(id => pay.some(x => x.c.id === id)) }))}>Pay ${tot}M</button></div></div></div>`;
   }
   return '';
 }
@@ -347,3 +361,36 @@ function moveWild(c, from) {
 
 render();
 connect();
+
+function effects() {
+  const lp = V.lastPlay;
+  if (lp && lp.seq > lastSeq) {
+    const fresh = lastSeq !== 0; lastSeq = lp.seq;
+    if (fresh && !(lp.by === myId && lp.how !== 'play')) spotlight(lp);
+  }
+  if (V.turn !== lastTurn) { const was = lastTurn; lastTurn = V.turn; if (was !== null && V.turn === myId && !V.winner) banner('Your turn'); }
+  if (V.winner && V.winner !== lastWinner) { lastWinner = V.winner; confetti(V.winner === myId ? 160 : 60); }
+  if (!V.winner) lastWinner = null;
+}
+function spotlight(lp) {
+  const el = document.getElementById('spot') || Object.assign(document.body.appendChild(document.createElement('div')), { id: 'spot' });
+  const who = lp.by === myId ? 'You' : nameOf(lp.by), c = lp.card;
+  const verb = lp.how === 'bank' ? `banked ${c.value}M` : lp.how === 'prop' ? 'played a property' : c.action === 'nope' ? 'said NOPE!' : `played ${c.type === 'rent' ? 'Rent' : c.name}`;
+  el.innerHTML = `<div class="spotcard">${cardHTML({ ...c, id: undefined })}</div><div class="spotcap"><b>${esc(who)}</b> ${esc(verb)}</div>`;
+  el.className = 'show ' + (c.action === 'dealbreaker' || c.action === 'nope' ? 'big' : '') + (lp.how === 'play' ? '' : ' quick');
+  clearTimeout(el._t); el._t = setTimeout(() => el.className = '', lp.how === 'play' ? 1500 : 900);
+}
+function banner(text) {
+  const el = Object.assign(document.createElement('div'), { className: 'banner', innerHTML: `<span>${text}</span>` });
+  document.body.appendChild(el); setTimeout(() => el.remove(), 1600);
+}
+function confetti(n) {
+  const box = Object.assign(document.createElement('div'), { className: 'confetti' });
+  const cols = Object.values(COLORS).map(c => c.hex);
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('i');
+    p.style.cssText = `left:${Math.random() * 100}%;background:${cols[i % cols.length]};animation-delay:${Math.random() * .6}s;animation-duration:${2.2 + Math.random() * 1.6}s;--dx:${(Math.random() - .5) * 200}px;--r:${Math.random() * 720}deg`;
+    box.appendChild(p);
+  }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 4800);
+}

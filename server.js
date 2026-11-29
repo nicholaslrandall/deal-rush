@@ -53,7 +53,7 @@ function scheduleBots(room) {
       }
     } catch (e) { console.error(e); }
     broadcast(room);
-  }, 650 + Math.random() * 600);
+  }, 1000 + Math.random() * 500);
 }
 function startGame(room) { room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot }))); }
 

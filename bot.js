@@ -30,7 +30,7 @@ function botMove(g, pid) {
   if (pd) {
     if (pd.stage === 'respond') {
       const isTarget = pd.targets[pd.idx] === pid;
-      const big = pd.kind !== 'pay' || pd.amount >= (isTarget ? 4 : 3);
+      const big = pd.kind === 'deal' || (pd.kind !== 'pay' && Math.random() < .6) || (pd.kind === 'pay' && pd.amount >= (isTarget ? 5 : 4));
       return { type: 'respond', nope: big && g.hasNope(p) };
     }
     return { type: 'pay', cards: choosePay(g, p, pd.amount) };
@@ -50,7 +50,10 @@ function botMove(g, pid) {
   if (card) {
     let best = null;
     for (const o of opps) for (const c of g.completeColors(o)) { const r = g.rent(o, c); if (!best || r > best.r) best = { o, c, r }; }
-    if (best) return { type: 'play', card: card.id, target: best.o.id, color: best.c };
+    // Hold the Heist for a moment that matters instead of firing it the instant a set appears
+    const mine = g.completeColors(p).length, theirs = best && g.completeColors(best.o).length;
+    const worth = best && (mine >= 2 || theirs >= 2 || hand.length >= 7 || (g.deck.length < 20 && Math.random() < .5));
+    if (worth) return { type: 'play', card: card.id, target: best.o.id, color: best.c };
   }
   card = find('sly');
   if (card) {

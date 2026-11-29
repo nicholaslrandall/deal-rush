@@ -136,21 +136,22 @@ class Game {
     const card = p.hand.find(c => c.id === m.card); if (!card) return 'Card not in hand';
     if (m.type === 'bank') {
       if (card.type === 'prop' || card.type === 'wild') return "Properties can't go in the bank";
-      this.takeHand(p, card.id); p.bank.push(card); this.playsLeft--;
+      this.show(p, card, 'bank'); this.takeHand(p, card.id); p.bank.push(card); this.playsLeft--;
       this.say(`${p.name} banked ${card.type === 'money' ? card.value + 'M' : label(card) + ' as ' + card.value + 'M'}`);
       return this.after();
     }
     if (m.type === 'prop') {
       if (card.type !== 'prop' && card.type !== 'wild') return 'Not a property';
       const c = m.color || card.colors[0]; if (!card.colors.includes(c)) return 'Invalid color';
-      this.takeHand(p, card.id); this.place(p, card, c); this.playsLeft--;
+      this.show(p, card, 'prop'); this.takeHand(p, card.id); this.place(p, card, c); this.playsLeft--;
       this.say(`${p.name} played ${card.type === 'wild' ? 'a Wild as ' + COLORS[c].label : card.name}`);
       return this.after();
     }
     if (m.type === 'play') return this.playAction(p, card, m);
     return 'Unknown move';
   }
-  spend(p, card) { this.takeHand(p, card.id); this.discard.push(card); this.playsLeft--; }
+  show(p, card, how) { this.seq = (this.seq || 0) + 1; this.lastPlay = { seq: this.seq, by: p.id, card, how }; }
+  spend(p, card) { this.show(p, card, 'play'); this.takeHand(p, card.id); this.discard.push(card); this.playsLeft--; }
   after() { this.checkWin(); if (this.phase === 'over') return; if (!this.pending && this.playsLeft <= 0) this.endTurn(); }
   endTurn() { if (this.cur.hand.length > 7) { this.phase = 'discard'; return; } this.next(); }
   next() { this.turn = (this.turn + 1) % this.players.length; this.startTurn(); }
@@ -205,7 +206,7 @@ class Game {
         if (!this.complete(p, c) || c === 'rail' || c === 'utility') return 'Needs a complete set (not railroad/utility)';
         if (card.action === 'house' && g.house) return 'Already has a house';
         if (card.action === 'hotel' && (!g.house || g.hotel)) return 'Needs a house and no hotel';
-        this.takeHand(p, card.id); g[card.action] = card; this.playsLeft--;
+        this.show(p, card, 'play'); this.takeHand(p, card.id); g[card.action] = card; this.playsLeft--;
         this.say(`${p.name} built a ${card.name} on ${COLORS[c].label}`); return this.after();
       }
       default: return 'This card can only be banked';
@@ -213,7 +214,8 @@ class Game {
   }
 
   startPending(kind, p, targets, data) {
-    this.pending = { kind, actor: p.id, targets, idx: 0, ...data, blocked: false, responder: null, stage: null };
+    this.uid = (this.uid || 0) + 1;
+    this.pending = { uid: this.uid, kind, actor: p.id, targets, idx: 0, ...data, blocked: false, responder: null, stage: null };
     this.advance();
   }
   advance() {
@@ -232,7 +234,7 @@ class Game {
     if (!pd || pd.stage !== 'respond' || pd.responder !== p.id) return 'Not waiting on you';
     if (nope) {
       const c = p.hand.find(x => x.action === 'nope'); if (!c) return 'No Nope! card';
-      this.takeHand(p, c.id); this.discard.push(c);
+      this.show(p, c, 'play'); this.takeHand(p, c.id); this.discard.push(c);
       pd.blocked = !pd.blocked; this.say(`${p.name} played Nope!`);
       const t = pd.targets[pd.idx]; pd.responder = p.id === t ? pd.actor : t;
       if (this.hasNope(this.P(pd.responder))) return;
@@ -296,7 +298,7 @@ class Game {
       hand: (this.P(pid) || { hand: [] }).hand,
       turn: this.cur.id, playsLeft: this.playsLeft, phase: this.phase, pending: this.pending,
       log: this.log.slice(-30), deckCount: this.deck.length, discardTop: this.discard[this.discard.length - 1] || null,
-      winner: this.winner, needs: this.needs(),
+      winner: this.winner, needs: this.needs(), lastPlay: this.lastPlay || null,
     };
   }
 }

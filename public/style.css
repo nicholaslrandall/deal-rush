@@ -167,3 +167,102 @@ input.txt:focus{border-color:var(--gold)}
 @keyframes up{from{transform:translateY(40px);opacity:0}}
 @keyframes fade{from{opacity:0}}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+/* ================= v2 visual layer ================= */
+html,body{background:#082a1f}
+body::before{content:"";position:fixed;inset:-20%;z-index:-2;
+  background:radial-gradient(40% 35% at 20% 15%,rgba(255,207,63,.10),transparent 70%),
+             radial-gradient(45% 40% at 85% 80%,rgba(224,49,49,.12),transparent 70%),
+             radial-gradient(70% 60% at 50% 40%,#16614a 0%,#0d3b2c 55%,#071f17 100%);
+  animation:drift 22s ease-in-out infinite alternate}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.07;
+  background-image:radial-gradient(#fff 1px,transparent 1.2px);background-size:22px 22px}
+@keyframes drift{to{transform:translate(3%,-2%) rotate(3deg) scale(1.05)}}
+
+/* opponents */
+.opps{gap:10px;padding:12px 12px 6px}
+.opp{flex:1 0 210px;max-width:340px;background:linear-gradient(160deg,rgba(255,255,255,.09),rgba(0,0,0,.25));
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1.5px solid rgba(255,255,255,.08);border-radius:16px;padding:10px 12px;transition:transform .25s,border-color .25s}
+.opp.active{border-color:var(--gold);animation:glow 1.6s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 0 4px rgba(255,207,63,.18),0 0 24px rgba(255,207,63,.35)}}
+.oname{font-size:15px}
+.ometa{align-items:center;gap:12px}
+.backs{display:inline-flex;align-items:center}
+.backs i{width:9px;height:13px;border-radius:2px;margin-right:-5px;background:repeating-linear-gradient(45deg,#c22f26 0 2px,#a8231b 2px 4px);border:1px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.backs b{margin-left:9px}
+.cash{transition:color .3s}.cash.up,.amt.up{animation:up2 .9s}.cash.down,.amt.down{animation:dn2 .9s}
+@keyframes up2{30%{color:#4ade80;transform:scale(1.25)}}
+@keyframes dn2{30%{color:#ff6b6b;transform:scale(.85)}}
+.osets{display:flex;flex-wrap:wrap;gap:6px;min-height:34px;align-items:flex-end}
+.ms{position:relative;display:flex;align-items:flex-end;padding:3px 4px 14px;border-radius:7px;background:rgba(0,0,0,.25)}
+.ms i{width:15px;height:22px;border-radius:3px;background:var(--bg);border:1.5px solid #fff;margin-right:-7px;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.ms i:last-of-type{margin-right:0}
+.ms i.fresh{animation:popin .5s cubic-bezier(.2,1.6,.4,1)}
+.ms em{font-style:normal;font-size:11px;margin-left:2px}
+.ms span{position:absolute;bottom:1px;left:0;right:0;text-align:center;font-size:9px;font-weight:800;color:var(--muted)}
+.ms.full{background:rgba(255,207,63,.22);box-shadow:0 0 0 1.5px var(--gold)}
+.ms.full span{color:var(--gold)}
+.obank{display:flex;flex-wrap:wrap;gap:3px;margin-top:6px;min-height:16px}
+.coin{width:17px;height:17px;border-radius:50%;font-size:9px;font-weight:900;display:flex;align-items:center;justify-content:center;background:var(--mb);color:var(--mc);border:1.5px solid var(--mc)}
+
+/* table & sets */
+.turnpill{transition:background .3s,color .3s}
+.turnpill.me{animation:pulse 1.8s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,207,63,.25)}}
+.center .pile .card{transition:transform .3s}
+.bankpile{background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(0,0,0,.25));border:1px solid rgba(255,255,255,.07)}
+.amt{display:inline-block}
+.stack .card{transition:top .3s}
+
+/* hand: fanned on desktop, lift on hover */
+.handwrap{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+@media (min-width:820px){
+  .hand{flex-wrap:nowrap;justify-content:center;gap:0;padding:18px 20px 10px}
+  .hand .card{margin:0 -8px;transition:transform .2s cubic-bezier(.2,1.4,.4,1),margin .2s}
+  .hand .card:hover{transform:translateY(-18px) scale(1.06);z-index:5;margin:0 4px}
+}
+.card.fresh{animation:dealin .55s cubic-bezier(.2,1.3,.4,1) both}
+.hand .card.fresh:nth-child(2n){animation-delay:.08s}
+@keyframes dealin{from{transform:translateY(60px) rotate(-12deg) scale(.6);opacity:0}}
+@keyframes popin{from{transform:scale(0) rotate(-20deg);opacity:0}}
+.stack .card.fresh{animation:popin .5s cubic-bezier(.2,1.5,.4,1) both}
+.card{transition:box-shadow .2s}
+.card.action .circ{background-image:radial-gradient(circle at 35% 30%,rgba(255,255,255,.35),transparent 55%)}
+.card.action .circ{background-color:#fff}
+.card::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.35) 45%,transparent 60%);transform:translateX(-120%);transition:transform .6s}
+.hand .card:hover::after,.sheet .big .card::after,#spot .card::after{transform:translateX(120%)}
+
+/* spotlight: every play gets a moment center-stage */
+#spot{position:fixed;inset:0;z-index:45;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;opacity:0;transition:opacity .25s}
+#spot.show{opacity:1;background:radial-gradient(circle,rgba(0,0,0,.55),transparent 70%)}
+#spot .spotcard{--cw:150px}
+#spot.quick .spotcard{--cw:110px}
+#spot.show .spotcard{animation:slam .55s cubic-bezier(.2,1.5,.4,1) both}
+#spot.big.show .spotcard{--cw:180px;animation:slam .55s cubic-bezier(.2,1.5,.4,1) both,shake .5s .5s}
+.spotcap{background:rgba(0,0,0,.75);padding:9px 16px;border-radius:999px;font-weight:700;font-size:15px;animation:fadeup .4s .15s both}
+.spotcap b{color:var(--gold)}
+@keyframes slam{from{transform:scale(2.2) rotate(-14deg);opacity:0}70%{transform:scale(.95) rotate(2deg)}}
+@keyframes shake{20%,60%{transform:translateX(-8px) rotate(-2deg)}40%,80%{transform:translateX(8px) rotate(2deg)}}
+@keyframes fadeup{from{transform:translateY(12px);opacity:0}}
+
+/* your-turn sweep */
+.banner{position:fixed;inset:0;z-index:46;pointer-events:none;display:flex;align-items:center;justify-content:center}
+.banner span{font-family:'Archivo Black';font-size:clamp(40px,11vw,88px);color:var(--gold);text-shadow:0 5px 0 #b3261e,0 10px 30px rgba(0,0,0,.6);
+  background:rgba(0,0,0,.55);width:100%;text-align:center;padding:14px 0;animation:sweep 1.6s cubic-bezier(.6,0,.4,1) both;letter-spacing:-.02em}
+@keyframes sweep{0%{transform:translateX(-110%) skewX(-12deg)}25%,75%{transform:none}100%{transform:translateX(110%) skewX(-12deg)}}
+
+/* confetti */
+.confetti{position:fixed;inset:0;z-index:60;pointer-events:none;overflow:hidden}
+.confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{to{transform:translate(var(--dx),110vh) rotate(var(--r))}}
+
+/* prompts/sheets polish */
+.sheet{background:linear-gradient(170deg,#1c4a3a,#123628);box-shadow:0 -10px 40px rgba(0,0,0,.5)}
+.opt{transition:transform .1s,background .2s}.opt:active{transform:scale(.98)}
+.opt:not(.primary):hover{background:rgba(255,255,255,.14)}
+.winner .trophy{animation:popin .7s cubic-bezier(.2,1.6,.4,1) both,float 2.4s 1s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-8px)}}
+.fan .card{animation:dealin .7s cubic-bezier(.2,1.3,.4,1) both}
+.fan .card:nth-child(2){animation-delay:.08s}.fan .card:nth-child(3){animation-delay:.16s}.fan .card:nth-child(4){animation-delay:.24s}.fan .card:nth-child(5){animation-delay:.32s}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
