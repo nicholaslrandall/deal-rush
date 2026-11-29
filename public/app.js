@@ -38,7 +38,7 @@ const REG = { m: [], d: [] }; let cur = 'm';
 function on(fn) { REG[cur].push(fn); return `data-h="${cur}${REG[cur].length - 1}"`; }
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-h]'); if (!el) return;
-  const k = el.dataset.h, fn = REG[k[0]][+k.slice(1)]; if (fn) { e.preventDefault(); fn(e); }
+  const k = el.dataset.h, fn = REG[k[0]][+k.slice(1)]; if (fn) { e.preventDefault(); SFX.play(el.classList.contains('card') ? 'flip' : 'tap'); fn(e); }
 });
 
 // ---------- networking ----------
@@ -184,7 +184,8 @@ function gameHTML() {
       <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
     </div>`).join('')}</div>`;
   h += `<div class="status"><div class="turnpill ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? ` <span class="plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
-    <div class="logline" ${on(showLog)}>${esc(V.log[V.log.length - 1] || '')}</div></div>`;
+    <div class="logline" ${on(showLog)}>${esc(V.log[V.log.length - 1] || '')}</div>
+    <button class="mute" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); if (!SFX.muted) SFX.play('tap'); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button></div>`;
   h += `<div class="table">
     <div class="center"><div class="pile">${V.deckCount ? backHTML() : '<div class="empty"></div>'}<div>${V.deckCount} left</div></div>
       <div class="pile">${V.discardTop ? cardHTML(V.discardTop) : '<div class="empty"></div>'}<div>Discard</div></div></div>
@@ -367,9 +368,18 @@ function effects() {
   if (lp && lp.seq > lastSeq) {
     const fresh = lastSeq !== 0; lastSeq = lp.seq;
     if (fresh && !(lp.by === myId && lp.how !== 'play')) spotlight(lp);
+    if (fresh) SFX.forPlay(lp);
   }
-  if (V.turn !== lastTurn) { const was = lastTurn; lastTurn = V.turn; if (was !== null && V.turn === myId && !V.winner) banner('Your turn'); }
-  if (V.winner && V.winner !== lastWinner) { lastWinner = V.winner; confetti(V.winner === myId ? 160 : 60); }
+  const me = V.players.find(p => p.id === myId), bank = me ? sum(me.bank) : 0;
+  if (SFX.lastBank !== undefined && bank < SFX.lastBank) SFX.play('lose');
+  SFX.lastBank = bank;
+  const ask = V.pending && V.needs === myId ? V.pending.uid + V.pending.stage + V.pending.responder : '';
+  if (ask && ask !== SFX.lastAsk) SFX.play('alert');
+  SFX.lastAsk = ask;
+  if (V.hand.length > (SFX.lastHand ?? 99)) SFX.play('deal', V.hand.length - SFX.lastHand);
+  SFX.lastHand = V.hand.length;
+  if (V.turn !== lastTurn) { const was = lastTurn; lastTurn = V.turn; if (was !== null && V.turn === myId && !V.winner) { banner('Your turn'); SFX.play('turn'); } }
+  if (V.winner && V.winner !== lastWinner) { lastWinner = V.winner; confetti(V.winner === myId ? 160 : 60); SFX.play(V.winner === myId ? 'win' : 'lose_game'); }
   if (!V.winner) lastWinner = null;
 }
 function spotlight(lp) {
@@ -394,3 +404,55 @@ function confetti(n) {
   }
   document.body.appendChild(box); setTimeout(() => box.remove(), 4800);
 }
+
+// ---------- sound: all synthesized with Web Audio, no files ----------
+const SFX = {
+  muted: !!S.get('dr_muted'), ctx: null,
+  ac() {
+    if (!this.ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; this.ctx = new A(); this.master = this.ctx.createGain(); this.master.gain.value = .5; this.master.connect(this.ctx.destination); }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    return this.ctx;
+  },
+  tone(f, t0, dur, { type = 'sine', vol = .3, to = null, attack = .005 } = {}) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain(), t = c.currentTime + t0;
+    o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(this.master); o.start(t); o.stop(t + dur + .05);
+  },
+  noise(t0, dur, { vol = .25, freq = 2000, q = 1, type = 'bandpass', to = null } = {}) {
+    const c = this.ctx, n = c.sampleRate * dur, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + t0;
+    src.buffer = b; f.type = type; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur); f.Q.value = q; g.gain.value = vol;
+    src.connect(f).connect(g).connect(this.master); src.start(t);
+  },
+  play(name, n = 1) {
+    if (this.muted || !this.ac()) return;
+    const T = this.tone.bind(this), N = this.noise.bind(this);
+    switch (name) {
+      case 'tap': T(900, 0, .05, { type: 'triangle', vol: .12 }); break;
+      case 'flip': N(0, .07, { freq: 3500, q: .8, vol: .35 }); break;
+      case 'deal': for (let i = 0; i < Math.min(n, 5); i++) N(i * .09, .08, { freq: 2600 + i * 300, q: .7, vol: .3 }); break;
+      case 'place': N(0, .06, { freq: 1200, vol: .35 }); T(180, 0, .12, { vol: .25, to: 90 }); break;
+      case 'bank': [1568, 2093].forEach((f, i) => T(f, i * .07, .25, { type: 'triangle', vol: .18 })); N(0, .05, { freq: 6000, vol: .15 }); break;
+      case 'cash': [1319, 1568, 2093, 2637].forEach((f, i) => T(f, i * .06, .3, { type: 'triangle', vol: .16 })); N(0, .08, { freq: 5000, vol: .2 }); break;
+      case 'lose': T(440, 0, .18, { type: 'square', vol: .07, to: 300 }); T(300, .15, .25, { type: 'square', vol: .07, to: 200 }); break;
+      case 'action': T(520, 0, .1, { type: 'sawtooth', vol: .09 }); T(780, .08, .18, { type: 'sawtooth', vol: .09 }); N(0, .15, { freq: 800, to: 4000, vol: .12 }); break;
+      case 'rent': [392, 494, 587].forEach((f, i) => T(f, i * .08, .2, { type: 'square', vol: .07 })); break;
+      case 'heist': T(110, 0, .7, { type: 'sawtooth', vol: .2, to: 55 }); T(165, 0, .7, { type: 'sawtooth', vol: .12, to: 82 }); N(0, .5, { freq: 300, type: 'lowpass', vol: .5 }); N(.1, .4, { freq: 6000, to: 800, vol: .15 }); break;
+      case 'nope': T(150, 0, .35, { type: 'square', vol: .14 }); T(155, 0, .35, { type: 'square', vol: .14 }); T(120, .3, .3, { type: 'square', vol: .12 }); break;
+      case 'build': [0, .12].forEach(t => { N(t, .05, { freq: 900, q: 3, vol: .5 }); T(220, t, .08, { vol: .2, to: 120 }); }); T(988, .28, .3, { type: 'triangle', vol: .12 }); break;
+      case 'alert': T(880, 0, .12, { type: 'triangle', vol: .18 }); T(880, .16, .12, { type: 'triangle', vol: .18 }); break;
+      case 'turn': [523, 659, 784, 1047].forEach((f, i) => T(f, i * .07, .35, { type: 'triangle', vol: .14 })); break;
+      case 'win': [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => T(f, i * .11, .4, { type: 'triangle', vol: .16 })); [262, 392].forEach(f => T(f, .55, 1.2, { type: 'sine', vol: .15 })); break;
+      case 'lose_game': [392, 370, 349, 294].forEach((f, i) => T(f, i * .25, .4, { type: 'triangle', vol: .14 })); break;
+    }
+  },
+  forPlay(lp) {
+    const c = lp.card;
+    if (lp.how === 'bank') return this.play('bank');
+    if (lp.how === 'prop') return this.play('place');
+    if (c.type === 'rent') return this.play('rent');
+    this.play({ dealbreaker: 'heist', nope: 'nope', house: 'build', hotel: 'build', passgo: 'deal', debt: 'cash', birthday: 'cash' }[c.action] || 'action');
+  },
+};
