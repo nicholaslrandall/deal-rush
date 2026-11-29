@@ -267,3 +267,9 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 .fan .card:nth-child(2){animation-delay:.08s}.fan .card:nth-child(3){animation-delay:.16s}.fan .card:nth-child(4){animation-delay:.24s}.fan .card:nth-child(5){animation-delay:.32s}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .mute{background:rgba(0,0,0,.3);color:#fff;border-radius:999px;width:36px;height:36px;font-size:16px;flex:none}
+.who{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:10px 12px;margin:0 0 14px}
+.who-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted);font-weight:700;margin-bottom:8px}
+.who-h>span:first-child{text-transform:uppercase;letter-spacing:.1em;font-size:10px;background:#e03131;color:#fff;padding:3px 7px;border-radius:6px}
+.who-h>b{color:#fff;font-size:15px}.who-h b{color:#fff}
+.who-more{background:none;color:var(--gold);font-weight:800;font-size:13px;padding:8px 0 0}
+.prompt .sheet{max-height:92dvh}

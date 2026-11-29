@@ -58,7 +58,7 @@ function handle(m) {
   else if (m.t === 'state') {
     const wasTurn = V && V.needs === myId;
     lobby = m.room; V = m.game;
-    if (V && V.needs === myId && !wasTurn && navigator.vibrate) navigator.vibrate(30);
+    if (V && V.needs === myId && !wasTurn && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(30);
     render();
   }
   else if (m.t === 'error') {
@@ -210,6 +210,15 @@ function gameHTML() {
   return h;
 }
 
+function whoPanel(id, label) {
+  const o = V.players.find(p => p.id === id); if (!o) return '';
+  return `<div class="who"><div class="who-h"><span>${label}</span><b>${o.bot ? '🤖 ' : ''}${esc(o.name)}</b>
+    <span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span>$<b>${sum(o.bank)}M</b></span>
+    <span class="stars">${[0, 1, 2].map(k => `<i class="${k < o.complete.length ? 'on' : ''}">★</i>`).join('')}</span></div>
+    <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => miniSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
+    <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
+    <button class="who-more" ${on(() => showPlayer(o))}>See all their cards ›</button></div>`;
+}
 function promptHTML(me) {
   const pd = V.pending;
   if (V.winner) {
@@ -230,6 +239,7 @@ function promptHTML(me) {
     const nope = V.hand.find(c => c.action === 'nope');
     return `<div class="prompt"><div class="sheet"><h2>${counter ? `${esc(nameOf(target))} said Nope!` : `${esc(actor)} ${what}`}</h2>
       <div class="sub">${counter ? 'Play your own Nope! to push your action through?' : 'You have a Nope! card. Use it?'}</div>
+      ${whoPanel(counter ? target : pd.actor, counter ? 'Blocking you' : 'Coming for you')}
       <div class="big" style="--cw:120px">${cardHTML(nope)}</div>
       <div class="opts"><button class="opt primary" ${on(() => move({ type: 'respond', nope: true }))}>Play Nope!</button>
       <button class="opt" ${on(() => move({ type: 'respond', nope: false }))}>${counter ? 'Let it go' : 'Accept'}</button></div></div></div>`;
@@ -240,7 +250,7 @@ function promptHTML(me) {
     for (const col of ORDER) if (me.sets[col]) { const g = me.sets[col]; [...g.cards, g.house, g.hotel].filter(Boolean).forEach(c => items.push({ c, g: COLORS[col].label + (me.complete.includes(col) ? ' ★' : '') })); }
     const pay = items.filter(x => x.c.value > 0), tot = sum(pay.filter(x => paySel.has(x.c.id)).map(x => x.c)), ok = tot >= pd.amount || paySel.size === pay.length;
     const groups = {}; pay.forEach(x => (groups[x.g] = groups[x.g] || []).push(x.c));
-    return `<div class="prompt"><div class="sheet"><h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay. No change is given.</div>
+    return `<div class="prompt"><div class="sheet"><h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay. No change is given.</div>${whoPanel(pd.actor, 'Paying')}
       ${Object.entries(groups).map(([g, cs]) => `<div class="pgroup"><h4>${esc(g)}</h4><div class="pickgrid">${cs.map(c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(() => { paySel.has(c.id) ? paySel.delete(c.id) : paySel.add(c.id); render(); }))).join('')}</div></div>`).join('')}
       <div class="paytotal ${ok ? 'ok' : ''}">${tot}M / ${pd.amount}M</div>
       <div class="opts"><button class="opt primary" ${ok ? '' : 'disabled style="opacity:.4"'} ${on(() => ok && move({ type: 'pay', cards: [...paySel].filter(id => pay.some(x => x.c.id === id)) }))}>Pay ${tot}M</button></div></div></div>`;
