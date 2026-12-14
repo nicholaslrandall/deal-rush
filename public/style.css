@@ -531,3 +531,80 @@ body.robbed #app{animation:robbed 1.8s}
   .table{padding:4px 12px 10px}
 }
 @media (max-width:440px){.status .opt{display:none}.status{flex-wrap:nowrap}.status .turnpill,.status>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+/* ================= v6: polish ================= */
+/* card text: names never break mid-word, body text tighter */
+.band{word-break:normal;overflow-wrap:normal;hyphens:none;padding:.35em .15em .3em 2.15em;letter-spacing:0;line-height:1.08}
+.card .desc{font-size:.6em;line-height:1.25;padding:0 .55em .7em}
+.card.action .circ b{font-size:.9em}
+.rents{font-size:.88em}
+.wildtag,.rl{font-size:.55em}
+
+/* bigger cards everywhere */
+.hand{--cw:clamp(112px,min(15cqw,22vh),178px);gap:12px}
+@media (min-width:820px){.hand .card{margin:0 -4px}}
+.sets{--mw:clamp(78px,min(11.5cqw,15vh),126px)}
+.center{--cw:clamp(58px,min(8cqw,11vh),92px)}
+@media (max-width:620px){.hand{--cw:clamp(104px,17vh,122px);gap:8px}.sets{--mw:84px}}
+.hand .card{transition:transform .18s cubic-bezier(.2,1.4,.4,1),box-shadow .2s}
+@media (hover:hover){.hand .card:hover{transform:translateY(-14px) rotate(-1.5deg) scale(1.05);z-index:5;box-shadow:0 18px 30px rgba(0,0,0,.45),0 0 0 3px rgba(255,207,63,.7)}}
+
+/* opponents: real cards you can read without tapping */
+.opps{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;padding:10px 12px 4px}
+.opp{padding:10px 12px 12px;border-radius:16px}
+.oname{font-size:17px}
+.osets{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;margin-top:8px;min-height:0;overflow:visible}
+.oset{display:flex;flex-direction:column;gap:3px;padding:5px;border-radius:10px;background:rgba(0,0,0,.25);border:1.5px solid rgba(255,255,255,.08);min-width:96px;max-width:118px;position:relative}
+.oset.full{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 18px rgba(255,207,63,.35);overflow:hidden}
+.oset.full::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.35) 50%,transparent 65%);transform:translateX(-100%);animation:sheen 3.2s ease-in-out infinite;pointer-events:none}
+@keyframes sheen{60%,100%{transform:translateX(100%)}}
+.ocard{display:flex;align-items:center;gap:6px;background:var(--bg);color:#fff;border-radius:6px;padding:5px 6px 5px 5px;min-height:30px;box-shadow:0 1px 0 rgba(0,0,0,.3),inset 0 0 0 1.5px rgba(255,255,255,.55);text-shadow:0 1px 2px rgba(0,0,0,.55)}
+.ocard.dark{color:#fff}
+.ocard:not(.dark):not(.bld){text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.ocard span{font-size:11.5px;font-weight:800;line-height:1.1;text-transform:uppercase;letter-spacing:.01em}
+.ocard b{flex:none;width:22px;height:22px;border-radius:50%;background:#fff;color:#222;font:900 11px/22px Inter;text-align:center;text-shadow:none;box-shadow:0 0 0 1.5px #222}
+.ocard.bld{background:#f4efe2;color:#222;font-size:11px;font-weight:800;justify-content:space-between;text-shadow:none}
+.ocard.bld b{width:20px;height:20px;line-height:20px}
+.ocard.fresh{animation:ocin .6s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes ocin{0%{transform:scale(.3) rotate(-8deg);opacity:0;filter:brightness(3)}100%{transform:none;opacity:1;filter:none}}
+.ofoot{font-size:10.5px;font-weight:900;color:#cfe4db;text-align:center;letter-spacing:.04em;text-transform:uppercase;padding-top:2px}
+.oset.full .ofoot{color:var(--gold)}
+.obank{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.coin{width:26px;height:26px;font-size:12px}
+@media (max-width:620px){
+  .opps,.opps.n1{grid-template-columns:1fr;gap:8px;padding:8px}
+  .opp{display:block;padding:8px 10px}
+  .opp .oname{font-size:15px;display:inline-block;margin-right:8px}
+  .opp .ometa{display:inline-flex;margin:0;font-size:12.5px;vertical-align:middle}
+  .opp .ometa .stars{display:inline-flex}
+  .opp .osets{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;margin-top:6px}
+  .opp .obank{display:flex}
+  .oset{min-width:88px;flex:none}
+  .ocard span{font-size:10.5px}
+}
+
+/* more effects */
+.shock{position:fixed;z-index:46;width:90px;height:90px;border-radius:50%;border:5px solid #ffcf3f;pointer-events:none;box-shadow:0 0 20px #ffcf3f}
+.shock.orange{border-color:#ff8c2a;box-shadow:0 0 20px #ff8c2a}.shock.pink{border-color:#ff5fb7;box-shadow:0 0 20px #ff5fb7}.shock.red{border-color:#ff3b3b;box-shadow:0 0 20px #ff3b3b}
+.fxword.pink span{color:#ff7ac6;text-shadow:0 8px 0 #6b0f45,0 0 50px rgba(255,80,180,.7)}
+.badge.hide{display:none}
+.ticker.ping{animation:ping .5s ease}
+@keyframes ping{30%{background:rgba(255,207,63,.25);transform:scale(1.02)}}
+.stack.full{filter:drop-shadow(0 0 10px rgba(255,207,63,.45))}
+.bubble{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* two-column board on wide screens: opponents left, your board right, hand across the bottom */
+@media (min-width:860px){
+  .gwrap .game{grid-template-columns:minmax(330px,38%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;
+    grid-template-areas:"opps status" "opps table" "hand hand";overflow:hidden}
+  .gwrap .game>.opps{grid-area:opps;grid-template-columns:1fr;align-content:start;overflow-y:auto;padding:12px 6px 12px 12px;border-right:1px solid rgba(255,255,255,.06);scrollbar-width:thin}
+  .gwrap .game>.status{grid-area:status;padding:12px 14px 4px}
+  .gwrap .game>.table{grid-area:table;overflow-y:auto}
+  .gwrap .game>.handwrap{grid-area:hand}
+  .ocard{min-height:27px;padding:3px 6px 3px 4px}
+}
+@media (min-width:1500px){.gwrap .game{grid-template-columns:minmax(380px,36%) minmax(0,1fr)}}
+@media (min-width:860px){
+  .hand{--cw:clamp(104px,min(22vh,calc((100cqw - 40px) / var(--n) - 12px)),176px);flex-wrap:nowrap;justify-content:center}
+  .hand .card{margin:0}
+}
+.obank:empty{display:none!important}

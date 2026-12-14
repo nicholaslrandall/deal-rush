@@ -54,11 +54,14 @@ function connect() {
 }
 function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Reconnecting…'); }
 const move = m => send({ t: 'act', move: m });
+let lastSig = '';
 function handle(m) {
   if (m.t === 'joined') { myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); history.replaceState(null, '', '?room=' + m.code); }
   else if (m.t === 'state') {
     const wasTurn = V && V.needs === myId;
+    const sig = JSON.stringify(m.game) + JSON.stringify({ ...m.room, chat: 0 }), chatOnly = V && m.game && sig === lastSig; lastSig = sig;
     lobby = m.room; V = m.game; clockOff = (m.now || Date.now()) - Date.now();
+    if (chatOnly) { chatUpdate(); return; }
     if (V && V.needs === myId && !wasTurn && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(30);
     render();
   }
@@ -81,7 +84,7 @@ function cardHTML(c, cls = '', attrs = '') {
     return `<div class="card money m${c.value} ${cls}" ${attrs}><div class="inner"><div class="cv">${c.value}M</div><div class="mcirc"><b>${c.value}</b><small>M</small></div><div class="cv br">${c.value}M</div></div></div>`;
   if (c.type === 'prop') {
     const k = COLORS[c.colors[0]];
-    return `<div class="card prop ${cls}" ${attrs}><div class="inner">${v}<div class="band ${k.dark ? 'dark' : ''}" style="--b:${k.hex}">${esc(c.name)}</div>${rentTable(c.colors[0])}<div class="rl">Rent</div></div></div>`;
+    return `<div class="card prop ${cls}" ${attrs}><div class="inner">${v}<div class="band ${k.dark ? 'dark' : ''}" style="--b:${k.hex};font-size:${fitName(c.name)}em">${esc(c.name)}</div>${rentTable(c.colors[0])}<div class="rl">Rent</div></div></div>`;
   }
   if (c.type === 'wild') {
     const placed = c.color && !c.any ? `<span class="placedtag">${COLORS[c.color].label}</span>` : '';
@@ -96,7 +99,19 @@ function cardHTML(c, cls = '', attrs = '') {
   const k = ACT[c.action] || ACT.passgo;
   return `<div class="card action ${cls}" ${attrs} style="--a:${k.a};--a2:${k.a2}"><div class="inner">${v}<div class="actlbl">ACTION</div><div class="circ"><b>${esc(c.name)}</b><small>${c.value}M</small></div><div class="desc">${k.d}</div></div></div>`;
 }
+function fitName(n) { const w = Math.max(...n.split(/\s+/).map(x => x.length)); return Math.min(.86, 5.6 / Math.max(w, 1)).toFixed(3); }
 const backHTML = () => `<div class="card back"><div class="inner"><b>DEAL<br>RUSH</b></div></div>`;
+function oppSet(o, color) {
+  const g = o.sets[color], k = COLORS[color], full = o.complete.includes(color);
+  const card = c => {
+    const fresh = seen.has(c.id) || firstPaint ? '' : 'fresh'; seenNext.add(c.id);
+    const bg = c.type === 'wild' && c.any ? 'conic-gradient(from 90deg,#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : c.type === 'wild' ? `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)` : k.hex;
+    const name = c.type === 'wild' ? (c.any ? 'Wild · any' : 'Wild') : c.name;
+    return `<div class="ocard ${fresh} ${k.dark && c.type !== 'wild' ? 'dark' : ''}" style="--bg:${bg}">${c.value ? `<b>${c.value}</b>` : ''}<span>${esc(name)}</span></div>`;
+  };
+  const bld = (g.house ? `<div class="ocard bld">🏠 House <b>${g.house.value}</b></div>` : '') + (g.hotel ? `<div class="ocard bld">🏨 Hotel <b>${g.hotel.value}</b></div>` : '');
+  return `<div class="oset ${full ? 'full' : ''}" style="--c:${k.hex}">${g.cards.map(card).join('')}${bld}<div class="ofoot">${full ? '★ ' : ''}${k.label} ${Math.min(g.cards.length, k.size)}/${k.size}</div></div>`;
+}
 function miniSet(o, color) {
   const g = o.sets[color], k = COLORS[color], full = o.complete.includes(color);
   const cards = g.cards.map(c => { const bg = c.type === 'wild' && !c.any ? `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)` : c.any ? 'conic-gradient(#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : k.hex;
@@ -121,12 +136,29 @@ function render() {
   const app = $('#app');
   seenNext = new Set(seen);
   const ae = document.activeElement, keep = ae && ae.id === 'chatin' ? ae.selectionStart : null;
+  const pk = V && V.pending ? V.pending.uid + '-' + V.pending.idx + '-' + V.pending.stage : '', saved = saveScroll();
   app.innerHTML = !lobby ? homeHTML() : !V ? lobbyHTML() : gameHTML();
   seen = seenNext; firstPaint = !V;
   cur = 'd';
   if (V) effects();
   const ci = document.getElementById('chatin'); if (ci && keep !== null) { ci.focus(); try { ci.setSelectionRange(keep, keep); } catch { } }
-  document.querySelectorAll('[data-autoscroll]').forEach(e => e.scrollTop = e.scrollHeight);
+  restoreScroll(saved, pk);
+}
+const SCROLLERS = ['.game', '.table', '.hand', '.sheet', '.osets', '.opps', '.tlog', '.msgs', '.pickgrid', '.dpanel'];
+function saveScroll() {
+  const out = {};
+  for (const sel of SCROLLERS) out[sel] = [...document.querySelectorAll(sel)].map(e => [e.scrollTop, e.scrollLeft, e.scrollHeight - e.scrollTop - e.clientHeight < 40]);
+  out.pk = lastPk; return out;
+}
+let lastPk = '';
+function restoreScroll(saved, pk) {
+  const samePrompt = saved.pk === pk; lastPk = pk;
+  for (const sel of SCROLLERS) document.querySelectorAll(sel).forEach((e, i) => {
+    const o = saved[sel] && saved[sel][i];
+    if (e.hasAttribute('data-autoscroll')) { if (!o || o[2]) e.scrollTop = e.scrollHeight; else e.scrollTop = o[0]; return; }
+    if (!o || (sel === '.sheet' && !samePrompt)) return;
+    e.scrollTop = o[0]; e.scrollLeft = o[1];
+  });
 }
 function getName() { const el = $('#name'); const n = (el ? el.value : S.get('dr_name') || '').trim().slice(0, 16) || 'Player'; S.set('dr_name', n); return n; }
 function homeHTML() {
@@ -186,14 +218,14 @@ function gameHTML() {
   let h = `<div class="gwrap ${mode}">${mode === 'two' ? `<aside class="side">${logPanel()}</aside>` : ''}<div class="game"><div class="opps n${opps.length}">${opps.map(o => `<div class="opp ${V.turn === o.id ? 'active' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="oname">${o.bot ? '🤖 ' : ''}${esc(o.name)}</div>
       <div class="ometa"><span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span class="cash ${bump(o)}">$<b>${sum(o.bank)}M</b></span>${stars(o.complete.length)}</div>
-      <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => miniSet(o, c)).join('') || '<span class="nothing" style="font-size:11px">No properties yet</span>'}</div>
+      <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:11px">No properties yet</span>'}</div>
       <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
     </div>`).join('')}</div>`;
   h += `<div class="status"><div class="turnpill ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? ` <span class="plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
     <div class="logline" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
     <button class="mute opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); if (!SFX.muted) SFX.play('tap'); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
     ${wide ? '' : `<button class="mute opt" aria-label="Turn log" ${on(() => { drawer = 'log'; render(); })}>📜</button>
-    <button class="mute wide" aria-label="Chat" ${on(() => { drawer = 'chat'; render(); })}>💬 Chat${unread() ? `<em class="badge">${unread()}</em>` : ''}</button>`}
+    <button class="mute wide" aria-label="Chat" ${on(() => { drawer = 'chat'; render(); })}>💬 Chat<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></button>`}
     <button class="mute" aria-label="Menu" ${on(showMenu)}>☰</button></div>`;
   h += `<div class="table">
     <div class="center"><div class="pile">${V.deckCount ? backHTML() : '<div class="empty"></div>'}<div>${V.deckCount} left</div></div>
@@ -216,11 +248,11 @@ function gameHTML() {
   if (V.phase !== 'discard') sel.clear();
   const hand = sortHand ? V.hand.slice().sort((a, b) => handRank(a) - handRank(b)) : V.hand;
   const lastMsg = (lobby.chat || []).slice(-1)[0];
-  const ticker = !wide && lastMsg ? `<div class="ticker" ${on(() => { drawer = 'chat'; render(); })}><span>💬</span><b>${esc(lastMsg.name)}</b><span class="tt">${esc(lastMsg.text)}</span>${unread() ? `<em class="badge static">${unread()}</em>` : ''}<span class="open">Chat ›</span></div>` : '';
+  const ticker = !wide && lastMsg ? `<div class="ticker" ${on(() => { drawer = 'chat'; render(); })}><span>💬</span><b>${esc(lastMsg.name)}</b><span class="tt">${esc(lastMsg.text)}</span><em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em><span class="open">Chat ›</span></div>` : '';
   h += `<div class="handwrap">${ticker}${bar}<div class="handbar"><span class="lbl">Your hand · ${V.hand.length}</span>
     <button class="btn small ghost" ${on(() => { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); })}>${sortHand ? 'Sorted ✓' : 'Sort'}</button>
     ${canPlay ? `<button class="btn small primary" ${on(endTurn)}>End turn${V.playsLeft ? ` · ${V.playsLeft} left` : ''}</button>` : ''}</div>
-    <div class="hand ${canPlay ? '' : 'dim'}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div></div></div>`;
+    <div class="hand ${canPlay ? "" : "dim"}" style="--n:${Math.max(hand.length, 5)}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div></div></div>`;
   h += (mode === 'two' ? `<aside class="side">${chatPanel()}</aside>` : mode === 'one' ? `<aside class="side">${tabsPanel()}</aside>` : '') + '</div>' + drawerHTML() + promptHTML(me);
   return h;
 }
@@ -230,7 +262,7 @@ function whoPanel(id, label) {
   return `<div class="who"><div class="who-h"><span>${label}</span><b>${o.bot ? '🤖 ' : ''}${esc(o.name)}</b>
     <span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span>$<b>${sum(o.bank)}M</b></span>
     <span class="stars">${[0, 1, 2].map(k => `<i class="${k < o.complete.length ? 'on' : ''}">★</i>`).join('')}</span></div>
-    <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => miniSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
+    <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
     <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
     <button class="who-more" ${on(() => showPlayer(o))}>See all their cards ›</button></div>`;
 }
@@ -394,8 +426,9 @@ function effects() {
   if (lp && lp.seq > lastSeq) {
     const fresh = lastSeq !== 0; lastSeq = lp.seq;
     if (fresh && !(lp.by === myId && lp.how !== 'play')) spotlight(lp);
-    if (fresh) SFX.forPlay(lp);
+    if (fresh) { SFX.forPlay(lp); setTimeout(() => playAnim(lp), lp.by === myId && lp.how !== 'play' ? 0 : Math.max(0, spotUntil - Date.now() - 250)); }
   }
+  const dc = V.deckCount; if (prevDeck !== null && dc < prevDeck && prevDeck - dc <= 5) drawAnim(prevDeck - dc, V.turn); prevDeck = dc;
   const me = V.players.find(p => p.id === myId), bank = me ? sum(me.bank) : 0;
   if (SFX.lastBank !== undefined && bank < SFX.lastBank) SFX.play('lose');
   SFX.lastBank = bank;
@@ -404,13 +437,48 @@ function effects() {
   SFX.lastAsk = ask;
   if (V.hand.length > (SFX.lastHand ?? 99)) SFX.play('deal', V.hand.length - SFX.lastHand);
   SFX.lastHand = V.hand.length;
-  if (V.turn !== lastTurn) { const was = lastTurn; lastTurn = V.turn; if (was !== null && V.turn === myId && !V.winner) { const sp = document.getElementById('spot'), busy = sp && sp.classList.contains('show'); setTimeout(() => { if (sp) sp.className = ''; banner('Your turn'); SFX.play('turn'); }, busy ? 1400 : 0); } }
+  if (V.turn !== lastTurn) { const was = lastTurn; lastTurn = V.turn; if (was !== null && V.turn === myId && !V.winner) { const sp = document.getElementById('spot'), busy = sp && sp.classList.contains('show'); setTimeout(() => { banner('Your turn'); SFX.play('turn'); }, busy ? 300 : 0); } }
   if (V.winner && V.winner !== lastWinner) { lastWinner = V.winner; confetti(V.winner === myId ? 160 : 60); SFX.play(V.winner === myId ? 'win' : 'lose_game'); }
   if (!V.winner) lastWinner = null;
 }
-let spotUntil = 0;
+let spotUntil = 0, prevDeck = null;
+const PLAYWORD = { rent: ['RENT DUE!', 'gold'], birthday: ['PARTY TIME!', 'pink'], debt: ['PAY UP!', 'orange'], passgo: ['PAYDAY!', 'green'], doublerent: ['DOUBLE UP!', 'red'], house: ['HOUSE BUILT!', 'green small'], hotel: ['HOTEL BUILT!', 'red small'] };
+function playAnim(lp) {
+  if (!V) return;
+  const c = lp.card, by = lp.by, pile = document.querySelector('.center .pile:nth-child(2)') || document.querySelector('.center');
+  if (lp.how === 'bank') { const to = pidEl(by, 'bank'); coins(Math.min(c.value, 5), pile, to); floatText(to, `+${c.value}M`, 'pos'); return; }
+  if (lp.how === 'prop') { const to = pidEl(by, 'sets'); fly([c], pile, to); return; }
+  const key = c.type === 'rent' ? 'rent' : c.action, w = PLAYWORD[key];
+  if (w) word(w[0], w[1], { then: () => {
+    if (key === 'birthday') confetti(70);
+    if (key === 'doublerent') { flash('#e03131'); shake(); }
+    if (key === 'rent' || key === 'debt' || key === 'birthday') { const from = pidEl(by, 'sets'); if (from) { const [x, y] = center(from); shock(x, y, w[1]); } }
+    if (key === 'house' || key === 'hotel') { const el = pidEl(by, 'sets'); if (el) { const [x, y] = center(el); burst(x, y, ['#4ade80', '#fff', '#ffcf3f']); } }
+  } });
+}
+function shock(x, y, cls) {
+  for (let i = 0; i < 3; i++) {
+    const r = Object.assign(document.createElement('i'), { className: 'shock ' + cls }); r.style.left = x + 'px'; r.style.top = y + 'px';
+    document.body.appendChild(r);
+    r.animate([{ transform: 'translate(-50%,-50%) scale(.2)', opacity: .9 }, { transform: 'translate(-50%,-50%) scale(4)', opacity: 0 }], { duration: 900, delay: i * 180, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }).onfinish = () => r.remove();
+  }
+}
+function drawAnim(n, pid) {
+  const from = document.querySelector('.center .pile'), to = pid === myId ? document.querySelector('.hand') : pidEl(pid, 'sets');
+  if (!from || !to) return;
+  const [x0, y0] = center(from), r = to.getBoundingClientRect(), x1 = r.left + r.width / 2, y1 = r.top + Math.min(r.height / 2, 70);
+  for (let i = 0; i < n; i++) {
+    const el = Object.assign(document.createElement('div'), { className: 'flyer', innerHTML: backHTML() }); document.body.appendChild(el);
+    el.animate([
+      { transform: `translate(${x0}px,${y0}px) translate(-50%,-50%) scale(.8) rotate(0)`, opacity: 1 },
+      { transform: `translate(${(x0 + x1) / 2 + (i - n / 2) * 30}px,${(y0 + y1) / 2 - 40}px) translate(-50%,-50%) scale(1) rotate(${(i - n / 2) * 12}deg)`, opacity: 1, offset: .5 },
+      { transform: `translate(${x1 + (i - n / 2) * 24}px,${y1}px) translate(-50%,-50%) scale(.5) rotate(0)`, opacity: 0 }],
+      { duration: 650, delay: i * 110, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' }).onfinish = () => el.remove();
+  }
+}
 function spotlight(lp) {
-  spotUntil = Date.now() + (lp.how === 'play' ? 1500 : 700);
+  spotUntil = Date.now() + (lp.how === 'play' ? 1500 : 700); wordFree = Math.max(wordFree, spotUntil);
+  document.querySelectorAll('.fxword,.banner').forEach(x => x.remove());
   const el = document.getElementById('spot') || Object.assign(document.body.appendChild(document.createElement('div')), { id: 'spot' });
   const who = lp.by === myId ? 'You' : nameOf(lp.by), c = lp.card;
   const verb = lp.how === 'bank' ? `banked ${c.value}M` : lp.how === 'prop' ? 'played a property' : c.action === 'nope' ? 'said NOPE!' : `played ${c.type === 'rent' ? 'Rent' : c.name}`;
@@ -419,8 +487,12 @@ function spotlight(lp) {
   el.onclick = () => { el.className = ''; }; clearTimeout(el._t); el._t = setTimeout(() => el.className = '', (lp.how === 'play' ? 2400 : 1300) * (lobby.settings && lobby.settings.speed === 'fast' ? .65 : 1));
 }
 function banner(text) {
-  const el = Object.assign(document.createElement('div'), { className: 'banner', innerHTML: `<span>${text}</span>` });
-  document.body.appendChild(el); setTimeout(() => el.remove(), 1600);
+  const now = Date.now(), start = Math.max(now, wordFree); wordFree = start + 1700;
+  setTimeout(() => {
+    document.querySelectorAll('.fxword,.banner').forEach(x => x.remove()); const sp = document.getElementById('spot'); if (sp) sp.className = '';
+    const el = Object.assign(document.createElement('div'), { className: 'banner', innerHTML: `<span>${text}</span>` });
+    document.body.appendChild(el); setTimeout(() => el.remove(), 1600);
+  }, start - now);
 }
 function confetti(n) {
   const box = Object.assign(document.createElement('div'), { className: 'confetti' });
@@ -536,7 +608,7 @@ function confirmSheet(title, sub, label, fn) { sheet(title, sub, '', [{ label, p
 
 // ================= v4: big timer, chat, side panels, dramatic effects =================
 let drawer = null, chatDraft = '', lastChatSeen = Number(S.get('dr_chatseen')) || 0, lastChatId = null, lastFx = null, prevSets = {}, clockState = { dl: null, last: null, up: false };
-const SIDE = () => innerWidth >= 1400 ? 'two' : innerWidth >= 900 ? 'one' : 'none';
+const SIDE = () => innerWidth >= 1760 ? 'two' : innerWidth >= 1180 ? 'one' : 'none';
 const WIDE = () => SIDE() !== 'none';
 let sideTab = S.get('dr_tab') || 'chat';
 const EMOTES = ['😂', '😈', '🔥', '😡', '👀', '💀', '🙏', 'GG'];
@@ -549,12 +621,24 @@ function sendChat(text) {
   const ci = document.getElementById('chatin'); if (ci && !text) ci.value = '';
 }
 function chatVisible() { const m = SIDE(); return m === 'two' || (m === 'one' && sideTab === 'chat') || drawer === 'chat'; }
-function tabsPanel() { return `<div class="stabs">${[['chat', '💬 Chat' + (unread() && sideTab !== 'chat' ? ` (${unread()})` : '')], ['log', '📜 Turn log']].map(([k, t]) => `<button class="${sideTab === k ? 'on' : ''}" ${on(() => { sideTab = k; S.set('dr_tab', k); render(); })}>${t}</button>`).join('')}</div>${sideTab === 'chat' ? chatPanel() : logPanel()}`; }
+function tabsPanel() { return `<div class="stabs">${[['chat', '💬 Chat' + (sideTab !== 'chat' ? ` <em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em>` : '')], ['log', '📜 Turn log']].map(([k, t]) => `<button class="${sideTab === k ? 'on' : ''}" ${on(() => { sideTab = k; S.set('dr_tab', k); render(); })}>${t}</button>`).join('')}</div>${sideTab === 'chat' ? chatPanel() : logPanel()}`; }
 function unread() { return (lobby.chat || []).filter(m => m.id > lastChatSeen && m.by !== myId).length; }
+function msgsHTML() {
+  const msgs = lobby.chat || [];
+  return msgs.map(m => `<div class="msg ${m.by === myId ? 'me' : ''} ${/^\p{Extended_Pictographic}+$/u.test(m.text) || m.text === 'GG' ? 'emoji' : ''}"><span>${esc(m.name)}</span><p>${esc(m.text)}</p></div>`).join('') || '<div class="hint" style="padding:20px 0">No messages yet. Start the trash talk.</div>';
+}
+function chatUpdate() {
+  document.querySelectorAll('.msgs').forEach(el => { const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60; el.innerHTML = msgsHTML(); if (bottom) el.scrollTop = el.scrollHeight; });
+  chatFx();
+  const last = (lobby.chat || []).slice(-1)[0], t = document.querySelector('.ticker');
+  if (t && last) { t.querySelector('b').textContent = last.name; t.querySelector('.tt').textContent = last.text; t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
+  const n = unread();
+  document.querySelectorAll('[data-unread]').forEach(b => { b.textContent = n; b.classList.toggle('hide', !n); });
+}
 function chatPanel() {
   const msgs = lobby.chat || [];
   return `<div class="phead"><b>💬 Chat</b>${WIDE() ? '' : `<button class="x" ${on(() => { drawer = null; render(); })}>✕</button>`}</div>
-    <div class="msgs" data-autoscroll>${msgs.map(m => `<div class="msg ${m.by === myId ? 'me' : ''} ${/^\p{Extended_Pictographic}+$/u.test(m.text) || m.text === 'GG' ? 'emoji' : ''}"><span>${esc(m.name)}</span><p>${esc(m.text)}</p></div>`).join('') || '<div class="hint" style="padding:20px 0">No messages yet. Start the trash talk.</div>'}</div>
+    <div class="msgs" data-autoscroll>${msgsHTML()}</div>
     <div class="emotes">${EMOTES.map(e => `<button ${on(() => sendChat(e))}>${e}</button>`).join('')}</div>
     <div class="chatbar"><input id="chatin" class="txt" maxlength="160" placeholder="Message…" value="${esc(chatDraft)}" autocomplete="off"><button class="btn small primary" ${on(() => sendChat())}>Send</button></div>`;
 }
@@ -568,8 +652,9 @@ function drawerHTML() {
 }
 function clockHTML(extra = '') {
   if (!V.deadline || V.winner) return '';
-  const mine = V.needs === myId, left = secsLeft();
-  return `<div class="ring ${extra} ${mine ? 'mine' : ''} ${left <= 10 ? 'low' : ''}"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle class="arc" data-arc cx="50" cy="50" r="44" pathLength="100"/></svg>
+  const mine = V.needs === myId, left = secsLeft(), total = ((lobby.settings && lobby.settings.timer) || 40) * 1000, ms = V.deadline - (Date.now() + clockOff);
+  const off = 100 - Math.max(0, Math.min(100, ms / total * 100));
+  return `<div class="ring ${extra} ${mine ? 'mine' : ''} ${left <= 10 ? 'low' : ''} ${left <= 5 ? 'crit' : ''}"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle class="arc" data-arc cx="50" cy="50" r="44" pathLength="100" style="stroke-dashoffset:${off}"/></svg>
     <b data-clock>${left}</b><small>${mine ? 'YOUR MOVE' : esc(nameOf(V.needs))}</small></div>`;
 }
 // every 100ms: drive the ring, the countdown and the sounds
@@ -603,9 +688,19 @@ function pidEl(id, what) {
   return document.querySelector(`.opp[data-pid="${id}"]`);
 }
 function center(el) { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 60)]; }
-function word(text, cls) {
-  const el = Object.assign(document.createElement('div'), { className: 'fxword ' + cls, innerHTML: `<span>${esc(text)}</span>` });
-  document.body.appendChild(el); setTimeout(() => el.remove(), 1700);
+let wordFree = 0;
+function word(text, cls = '', opts = {}) {
+  const now = Date.now(), start = Math.max(now, wordFree, opts.after || 0);
+  if (start - now > 4500) return;
+  wordFree = start + 1750;
+  const show = () => {
+    if (Date.now() < spotUntil - 60) { wordFree = Math.max(wordFree, spotUntil + 1750); return setTimeout(show, spotUntil - Date.now()); }
+    document.querySelectorAll('.fxword,.banner').forEach(x => x.remove()); const sp = document.getElementById('spot'); if (sp) sp.className = '';
+    const el = Object.assign(document.createElement('div'), { className: 'fxword ' + cls, innerHTML: `<span>${esc(text)}</span>` });
+    document.body.appendChild(el); setTimeout(() => el.remove(), 1700);
+    if (opts.then) opts.then();
+  };
+  setTimeout(show, start - now);
 }
 function flash(color) {
   const el = Object.assign(document.createElement('div'), { className: 'flash' }); el.style.background = color;
@@ -675,16 +770,19 @@ function playFx(f) {
     word('BLOCKED!', 'blue'); SFX.play('nope');
   }
 }
-function moreEffects() {
-  document.body.classList.toggle('myturn', V.turn === myId && !V.winner);
-  // chat: unread + speech bubbles
+function chatFx() {
   const msgs = lobby.chat || [], newest = msgs.length ? msgs[msgs.length - 1].id : 0;
   if (lastChatId === null) lastChatId = newest;
   else if (newest > lastChatId) {
-    msgs.filter(m => m.id > lastChatId).forEach(m => { bubble(m.by, m.text); if (m.by !== myId) SFX.play('pop'); });
+    const fresh = msgs.filter(m => m.id > lastChatId).slice(-3);
+    fresh.forEach(m => { bubble(m.by, m.text); if (m.by !== myId) SFX.play('pop'); });
     lastChatId = newest;
   }
   if (chatVisible() && newest > lastChatSeen) { lastChatSeen = newest; S.set('dr_chatseen', newest); }
+}
+function moreEffects() {
+  document.body.classList.toggle('myturn', V.turn === myId && !V.winner);
+  chatFx();
   // steals / payments / blocks
   const fx = V.fx || [];
   if (lastFx === null || V.fxSeq < lastFx) lastFx = V.fxSeq || 0;
@@ -706,7 +804,8 @@ function moreEffects() {
 }
 function bubble(pid, text) {
   const el = pid === myId ? document.querySelector('.handwrap') : document.querySelector(`.opp[data-pid="${pid}"]`); if (!el) return;
-  const r = el.getBoundingClientRect(), b = Object.assign(document.createElement('div'), { className: 'bubble', textContent: text });
+  document.querySelectorAll(`.bubble[data-p="${pid}"]`).forEach(x => x.remove());
+  const r = el.getBoundingClientRect(), b = Object.assign(document.createElement('div'), { className: 'bubble', textContent: text }); b.dataset.p = pid;
   b.style.left = Math.min(innerWidth - 90, Math.max(90, r.left + r.width / 2)) + 'px'; b.style.top = (pid === myId ? r.top - 10 : r.bottom - 6) + 'px';
   if (pid === myId) b.classList.add('up');
   document.body.appendChild(b); setTimeout(() => b.remove(), 3400);
