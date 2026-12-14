@@ -672,3 +672,66 @@ body:has(.pause) .fxword,body:has(.pause) .banner,body:has(.pause) #spot,body:ha
   .opp .osets.big{--mw:74px;margin-top:6px}
   .opp .oname{font-size:15px}
 }
+
+/* ================= v8: everything fits on one screen (desktop) ================= */
+@media (min-width:860px){
+  /* opponents share the column height equally; their cards scale to fill it — no scrolling */
+  .gwrap .game>.opps{display:flex;flex-direction:column;gap:8px;overflow:hidden;padding:10px 8px 10px 10px}
+  .gwrap .game>.opps .opp{flex:1 1 0;min-height:0;display:flex;flex-direction:column;padding:8px 10px;overflow:hidden}
+  .ohead{display:flex;align-items:center;gap:10px;flex:none;min-width:0;white-space:nowrap}
+  .ohead .oname{font-size:17px;flex:none}
+  .ohead .ometa{margin:0;flex:none}
+  .ohead .ocash{margin:0 0 0 auto;padding:3px 8px;flex-wrap:nowrap;min-width:0;overflow:hidden}
+  .ohead .ocash .lbl{display:none}
+  .ohead .ocash>b{font-size:21px}
+  .ohead .ocash .bills{flex-wrap:nowrap;overflow:hidden}
+  .ohead .bill{font-size:12px;padding:4px 5px}
+  .osets.big{flex:1 1 0;min-height:0;margin-top:6px;container-type:size;flex-wrap:nowrap;gap:8px;overflow:hidden;
+    --mw:clamp(44px,min(calc(100cqh / 2.15),calc((100cqw - 8px * (var(--ns) - 1)) / var(--ns))),118px)}
+  .osets.big .stack.o{--step:min(calc(var(--mw) * .42),calc((100cqh - var(--mw) * 1.45) / var(--k1)))}
+
+  /* your side: deck/discard/timer in a slim column, properties get the room */
+  .gwrap .game>.table{display:grid;grid-template-columns:auto minmax(0,1fr);grid-auto-rows:min-content;column-gap:16px;align-content:start;container-type:size;overflow:hidden;padding:10px 16px 8px}
+  .table>.center{grid-column:1;grid-row:1 / span 20;flex-direction:column;justify-content:flex-start;align-items:center;gap:14px;padding:6px 0;--cw:clamp(64px,min(9cqh,9cqw),96px)}
+  .table>:not(.center){grid-column:2}
+  .table .sets{--mw:clamp(76px,min(calc((100cqh - 150px) / 2.55),calc((100cqw - 150px - 12px * var(--ns)) / var(--ns))),150px);gap:12px;flex-wrap:nowrap}
+  .table .center .ring{margin:0}
+  .hand{--cw:clamp(112px,21vh,172px)}
+}
+@media (min-width:860px){
+  .gwrap .game{grid-template-columns:minmax(340px,46%) minmax(0,1fr)}
+  .osets.big{container-type:normal;--mw:60px}
+  .osets.big .stack.o{--step:calc(var(--mw) * .40)}
+  .table .sets{--mw:100px;flex-wrap:nowrap;align-content:flex-start;row-gap:10px;gap:10px}
+  .gwrap.one{grid-template-columns:minmax(0,1fr) 290px}
+  .hand{--cw:clamp(110px,20vh,168px)}
+}
+@media (min-width:1500px){.gwrap .game{grid-template-columns:minmax(380px,46%) minmax(0,1fr)}}
+@media (min-width:860px){
+  .gwrap .game{grid-template-areas:"opps status" "opps table" "opps hand";grid-template-columns:minmax(340px,50%) minmax(0,1fr)}
+  .gwrap .game>.handwrap{border-left:1px solid rgba(255,255,255,.06)}
+  .hand{--cw:clamp(104px,19vh,160px);padding:18px 14px 10px}
+  .handbar,.ticker,.autobar,.discardbar,.waitbar{margin-left:12px;margin-right:12px}
+}
+@media (min-width:860px){ .gwrap .game>.handwrap{container-type:inline-size} }
+/* small stacked cards: bigger, bolder names; value badge tucked into the corner */
+.tiny .card .band{font-size:1.12em!important;padding:.32em .18em .32em 1.55em;letter-spacing:-.02em;line-height:1.02;min-height:2.9em;font-weight:900}
+.tiny .card .cv{transform:scale(1.05)!important;top:.15em;left:.15em;width:2.1em;height:2.1em;line-height:1.9em}
+.tiny .card .rents{font-size:.95em}
+.tiny .stack .badge{font-size:11px}
+@media (min-width:860px){
+  .gwrap.one{grid-template-columns:minmax(0,1fr) 270px}
+  .gwrap.none .game{max-width:none}
+  .gwrap .game{grid-template-columns:minmax(340px,49%) minmax(0,1fr)}
+}
+@media (min-width:860px){
+  .table .tlog,.table .mine-h:has(.linkbtn){display:none}
+  .hand{--cw:clamp(104px,min(19vh,calc((100cqw - 28px) / var(--n) - 6px)),160px)}
+  .hand .card+.card{margin-left:min(6px,calc((100cqw - 28px - var(--n) * var(--cw)) / (var(--n) - 1)))}
+}
+@media (min-width:860px){
+  .table>.center{--cw:clamp(54px,calc((100cqh - 200px) / 2.9),96px);gap:10px}
+  .table>.center .pile>div:last-child{font-size:11px}
+  .table .center .ring{width:86px;height:86px}.table .center .ring.mine{width:100px;height:100px}
+  .table .center .ring b{font-size:28px}.table .center .ring.mine b{font-size:38px}
+}

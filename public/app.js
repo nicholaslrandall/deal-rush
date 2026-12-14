@@ -120,13 +120,13 @@ function miniSet(o, color) {
   return `<div class="ms ${full ? 'full' : ''}" title="${k.label}">${cards.join('')}${g.house ? '<em>🏠</em>' : ''}${g.hotel ? '<em>🏨</em>' : ''}<span>${Math.min(g.cards.length, k.size)}/${k.size}</span></div>`;
 }
 function bump(o) { const v = sum(o.bank), was = prevBank[o.id]; prevBank[o.id] = v; return was !== undefined && was !== v ? (v > was ? 'up' : 'down') : ''; }
-function stackHTML(p, color, clickable) {
+function stackHTML(p, color, clickable, opp) {
   const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
   const items = [...g.cards, g.house, g.hotel].filter(Boolean);
-  const off = 0.52, h = `calc(var(--mw)*1.45 + var(--mw)*${off}*${items.length - 1})`;
-  return `<div class="stack ${full ? 'full' : ''}" style="height:${h}">${items.map((c, i) => {
+  const step = opp ? 'var(--step, calc(var(--mw) * .45))' : 'var(--mw)*0.52', h = `calc(var(--mw)*1.45 + ${step}*${items.length - 1})`;
+  return `<div class="stack ${full ? 'full' : ''} ${opp ? 'o' : ''}" style="height:${h};--k1:${Math.max(1, items.length - 1)}">${items.map((c, i) => {
     const cl = clickable && c.type === 'wild' && !c.any ? on(() => moveWild(c, color)) : clickable && c.type === 'wild' ? on(() => moveWild(c, color)) : '';
-    return cardHTML(c, '', `style="top:calc(var(--mw)*${off}*${i});z-index:${i}" ${cl}`);
+    return cardHTML(c, '', `style="top:calc(${step}*${i});z-index:${i}" ${cl}`);
   }).join('')}<span class="badge ${full ? 'full' : ''}">${full ? '★ ' : ''}${Math.min(g.cards.length, k.size)}/${k.size}</span></div>`;
 }
 
@@ -143,7 +143,42 @@ function render() {
   if (V) effects();
   const ci = document.getElementById('chatin'); if (ci && keep !== null) { ci.focus(); try { ci.setSelectionRange(keep, keep); } catch { } }
   restoreScroll(saved, pk);
+  fitAll();
 }
+// pick the biggest card size that fits each player's area with no scrolling (tries 1–3 rows of sets)
+function fitBox(box, H, step, max, min) {
+  const stacks = [...box.children].filter(e => e.classList.contains('stack')); if (!stacks.length) return;
+  const ks = stacks.map(e => e.querySelectorAll('.card').length), W = box.clientWidth, gap = 10, n = ks.length;
+  let best = { mw: 0, r: 1 };
+  for (let r = 1; r <= 3; r++) {
+    const cols = Math.ceil(n / r); if (r > 1 && cols === Math.ceil(n / (r - 1))) continue;
+    let units = 0; for (let i = 0; i < n; i += cols) units += 1.45 + step * (Math.max(...ks.slice(i, i + cols)) - 1);
+    const mw = Math.min((W - gap * (cols - 1)) / cols, (H - gap * (r - 1)) / units, max);
+    if (mw > best.mw + 2) best = { mw, r };
+  }
+  const mw = Math.max(min, Math.floor(best.mw));
+  box.style.setProperty('--mw', mw + 'px'); box.classList.toggle('tiny', mw < 100);
+  box.style.flexWrap = best.r > 1 ? 'wrap' : 'nowrap';
+}
+function fitAll() {
+  if (!V || innerWidth < 860) return;
+  document.querySelectorAll('.osets.big').forEach(b => fitBox(b, b.clientHeight, .40, 130, 40));
+  const t = document.querySelector('.table'), sets = t && t.querySelector('.sets');
+  if (sets) {
+    let after = 0, el = sets.nextElementSibling; while (el) { after += el.getBoundingClientRect().height + 8; el = el.nextElementSibling; }
+    const H = t.clientHeight - (sets.getBoundingClientRect().top - t.getBoundingClientRect().top) - after - 16;
+    fitBox(sets, H, .52, 160, 60);
+  }
+  fitBands();
+}
+function fitBands() {
+  document.querySelectorAll('.tiny .card .band').forEach(b => {
+    b.style.removeProperty('font-size');
+    let f = parseFloat(getComputedStyle(b).fontSize), guard = 0;
+    while ((b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1) && f > 6.5 && guard++ < 12) { f -= .5; b.style.setProperty('font-size', f + 'px', 'important'); }
+  });
+}
+addEventListener('resize', () => requestAnimationFrame(fitAll));
 const SCROLLERS = ['.game', '.table', '.hand', '.sheet', '.osets', '.opps', '.tlog', '.msgs', '.pickgrid', '.dpanel'];
 function saveScroll() {
   const out = {};
@@ -216,10 +251,10 @@ function gameHTML() {
   const stars = n => `<span class="stars">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
   const mode = SIDE(), wide = mode !== 'none';
   let h = `<div class="gwrap ${mode}">${mode === 'two' ? `<aside class="side">${logPanel()}</aside>` : ''}<div class="game"><div class="opps n${opps.length}">${opps.map(o => `<div class="opp ${V.turn === o.id ? 'active' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
-      <div class="oname">${o.bot ? '🤖 ' : ''}${esc(o.name)}</div>
+      <div class="ohead"><div class="oname">${o.bot ? '🤖 ' : ''}${esc(o.name)}</div>
       <div class="ometa"><span class="backs" title="Cards in hand (hidden)">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span>${stars(o.complete.length)}</div>
-      <div class="ocash ${bump(o)}"><span class="lbl">Bank</span><b>${sum(o.bank)}M</b><span class="bills">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="bill m${c.value}">${c.value}M</span>`).join('')}</span></div>
-      <div class="osets big">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false)).join('') || '<span class="nothing">No properties yet</span>'}</div>
+      <div class="ocash ${bump(o)}"><span class="lbl">Bank</span><b>${sum(o.bank)}M</b><span class="bills">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="bill m${c.value}">${c.value}M</span>`).join('')}</span></div></div>
+      <div class="osets big" style="--ns:${Math.max(3, ORDER.filter(c => o.sets[c]).length)}">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false, true)).join('') || '<span class="nothing">No properties yet</span>'}</div>
     </div>`).join('')}</div>`;
   h += `<div class="status"><div class="turnpill ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? ` <span class="plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
     <div class="logline" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
@@ -232,7 +267,7 @@ function gameHTML() {
     <div class="center"><div class="pile">${V.deckCount ? backHTML() : '<div class="empty"></div>'}<div>${V.deckCount} left</div></div>
       <div class="pile">${V.discardTop ? cardHTML(V.discardTop) : '<div class="empty"></div>'}<div>Discard</div></div>${clockHTML()}</div>
     <div class="mine-h"><span>Your properties ${stars(me.complete.length)}</span><b>${me.complete.length}/3 sets</b></div>
-    <div class="sets" data-mine-sets>${ORDER.filter(c => me.sets[c]).map(c => stackHTML(me, c, canPlay)).join('') || '<span class="nothing">Play property cards to build sets</span>'}</div>
+    <div class="sets" data-mine-sets style="--ns:${Math.max(4, ORDER.filter(c => me.sets[c]).length)}">${ORDER.filter(c => me.sets[c]).map(c => stackHTML(me, c, canPlay)).join('') || '<span class="nothing">Play property cards to build sets</span>'}</div>
     <div class="mine-h"><span>Your bank</span><b>${sum(me.bank)}M</b></div>
     <div class="bankpile" data-mine-bank ${on(() => showCards('Your bank', me.bank))}><div class="amt ${bump(me)}">${sum(me.bank)}M</div><div class="bankmini">${me.bank.map(c => `<span>${c.value}M</span>`).join('') || '<span class="nothing" style="background:none">Empty</span>'}</div></div>
     ${wide ? '' : `<div class="mine-h"><span>Turn log</span><button class="linkbtn" ${on(() => { drawer = 'log'; render(); })}>Full log ›</button></div>
@@ -629,7 +664,7 @@ function confirmSheet(title, sub, label, fn) { sheet(title, sub, '', [{ label, p
 
 // ================= v4: big timer, chat, side panels, dramatic effects =================
 let drawer = null, chatDraft = '', lastChatSeen = Number(S.get('dr_chatseen')) || 0, lastChatId = null, lastFx = null, prevSets = {}, clockState = { dl: null, last: null, up: false };
-const SIDE = () => innerWidth >= 1760 ? 'two' : innerWidth >= 1180 ? 'one' : 'none';
+const SIDE = () => innerWidth >= 1900 ? 'two' : innerWidth >= 1440 ? 'one' : 'none';
 const WIDE = () => SIDE() !== 'none';
 let sideTab = S.get('dr_tab') || 'chat';
 const EMOTES = ['😂', '😈', '🔥', '😡', '👀', '💀', '🙏', 'GG'];
