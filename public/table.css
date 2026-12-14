@@ -345,3 +345,32 @@
   .t-seat.chips .t-chip { font-size: 13px; padding: 4px 4px 4px 9px; gap: 6px; }
   .t-seat.chips .t-chip b { font-size: 13px; padding: 3px 6px 2px; }
 }
+
+/* ---------- chat + turn log on/off switch ---------- */
+.t-tog { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px 0 10px; border: 0; border-radius: 12px; background: rgba(0, 0, 0, .35); color: #fff; cursor: pointer; font-size: 17px; }
+.t-tog .sw { position: relative; width: 34px; height: 20px; border-radius: 999px; background: rgba(255, 255, 255, .22); transition: background .15s; }
+.t-tog .sw i { position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+.t-tog.on .sw { background: #f5bd2c; }
+.t-tog.on .sw i { transform: translateX(14px); }
+.t-tog .badge { position: absolute; top: -5px; right: -5px; }
+/* side panel from laptop widths up when the switch is on */
+@media (min-width: 860px) { .t-wrap.one, .t-wrap.two { grid-template-columns: minmax(0, 1fr) 300px; } }
+@media (min-width: 860px) and (max-width: 1299px) { .t-wrap.one { grid-template-columns: minmax(0, 1fr) 260px; } }
+/* phones: the panel docks as a strip under the table instead of sliding over it */
+.t-wrap.dock { grid-template-rows: minmax(0, 1fr) 168px; }
+.t-wrap.dock .tb { height: auto; min-height: 0; }
+.t-wrap.dock .t-side { height: auto; padding: 6px 8px 8px; border-left: 0; border-top: 2px solid #6b4423; }
+.t-wrap.dock .stabs { margin-bottom: 6px; padding: 3px; }
+.t-wrap.dock .stabs button { padding: 6px 0; font-size: 13px; }
+.t-wrap.dock .phead, .t-wrap.dock .emotes { display: none; }
+.t-wrap.dock .msgs, .t-wrap.dock .tlog { flex: 1; min-height: 0; overflow-y: auto; }
+.t-wrap.dock .chatbar { margin-top: 6px; }
+
+/* ---------- phones: the whole hand fits on screen, cards overlap instead of scrolling ---------- */
+@media (max-width: 859px) {
+  .t-held { overflow: visible; justify-content: center; padding-left: 10px; padding-right: 10px; }
+  .t-held .card + .card { margin-left: min(6px, calc((100vw - 20px - var(--n) * var(--cw)) / max(var(--n) - 1, 1))); }
+}
+/* resume prompt */
+.panel.resume.ask { display: flex; flex-direction: column; gap: 10px; }
+.panel.resume.ask .btn { width: 100%; }

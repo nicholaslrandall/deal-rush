@@ -28,7 +28,11 @@ const sum = a => a.reduce((s, c) => s + (c ? c.value || 0 : 0), 0);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
 const S = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
-const roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+let roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+// A saved game is never resumed on its own when the page opens: the player picks Rejoin or Start new.
+// (Reconnecting after a dropped connection, while the game is on screen, still happens automatically.)
+let askResume = (() => { try { const s = JSON.parse(localStorage.getItem('dr_session')); return !!(s && s.code); } catch { return false; } })(), inGame = false;
+if (askResume && roomParam) { const s = JSON.parse(localStorage.getItem('dr_session')); if (s.code === roomParam) { roomParam = ''; history.replaceState(null, '', location.pathname); } }
 
 // ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
 const NXQ = new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.vercel.app';
@@ -82,8 +86,9 @@ function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + wsHost + '/ws');
   ws.onopen = () => {
     const s = S.get('dr_session');
-    if (startMode) { const mode = startMode; startMode = null; dropSaved(); return send({ t: 'create', name: S.get('dr_name') || 'Player', bots: mode === 'bots' ? botCount : 0, diff: botDiff, start: mode === 'bots' }); }
-    if (s && roomParam === s.code) send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' });
+    if (inGame && s) return send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' }); // connection dropped mid-game
+    if (askResume && !LEARN) return render(); // a game is saved: ask before doing anything
+    if (startMode) return startFromHub();
   };
   ws.onmessage = e => handle(JSON.parse(e.data));
   ws.onclose = () => setTimeout(connect, 1200);
@@ -96,7 +101,7 @@ function send(m) {
 const move = m => send({ t: 'act', move: m });
 let lastSig = '', restoring = false;
 function handle(m) {
-  if (m.t === 'joined') { restoring = false; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); history.replaceState(null, '', '?room=' + m.code); }
+  if (m.t === 'joined') { restoring = false; askResume = false; inGame = true; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); history.replaceState(null, '', '?room=' + m.code); }
   else if (m.t === 'state') {
     if (m.snap && lobby !== undefined) { try { localStorage.setItem('dr_snap', JSON.stringify({ code: m.room.code, snap: m.snap })); } catch {} }
     const wasTurn = V && V.needs === myId;
@@ -264,6 +269,10 @@ function homeHTML() {
        <a href="${esc((S.get('dr_nx') || {}).hub || NEXUS_HUB)}/profile">Edit hero</a></div>`
     : `<input id="name" class="txt" maxlength="16" placeholder="Your name" value="${esc(S.get('dr_name') || '')}" autocomplete="off">
        <a class="nx-cta" href="${NEXUS_HUB}/">✦ Sign in on Nick's Nexus to play as your hero and earn XP</a>`;
+  if (askResume && S.get('dr_session')) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
+    <div class="panel resume ask"><h3>You left a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}. Jump back in, or leave it and start fresh?</div>
+      <button class="btn primary big" ${on(resumeSaved)}>↩ Rejoin that game</button>
+      <button class="btn" ${on(startNew)}>${startMode === 'bots' ? '🤖 Start a new bot game' : startMode === 'create' ? '＋ Start a new room' : '✦ Start a new game'}</button></div></div>`;
   if (roomParam) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
     <div class="panel"><h3>Join room ${esc(roomParam)}</h3>${nameInput}
     <button class="btn primary" ${on(() => send({ t: 'join', code: roomParam, name: getName() }))}>Join game</button>
@@ -273,7 +282,7 @@ function homeHTML() {
     <div class="tag">The fast property card game</div>
     <button class="btn learn" ${on(() => { location.href = location.pathname + '?mode=learn'; })}>🎓 Learn to play <small>2-minute guided game</small></button>
     ${S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
-      <div class="row2"><button class="btn primary" ${on(() => { location.href = location.pathname + '?room=' + S.get('dr_session').code; })}>Rejoin</button>
+      <div class="row2"><button class="btn primary" ${on(resumeSaved)}>Rejoin</button>
       <button class="btn" ${on(() => { dropSaved(); render(); toast('Left that game'); })}>Leave that game</button></div></div>` : ''}
     <div class="fan">${fan.map((c, i) => cardHTML(c, '', `style="transform:rotate(${(i - 2) * 9}deg) translateY(${Math.abs(i - 2) * 8}px)"`)).join('')}</div>
     <div class="panel"><h3>${nxCard ? "You" : "Your name"}</h3>${nameInput}</div>
@@ -312,6 +321,9 @@ async function shareLink(url) {
   try { if (navigator.share) { await navigator.share({ title: 'Deal Rush', text: 'Join my Deal Rush game!', url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(url); toast('Link copied!'); } catch { prompt('Copy this link', url); }
 }
+function startFromHub() { const mode = startMode; startMode = null; dropSaved(); send({ t: 'create', name: S.get('dr_name') || 'Player', bots: mode === 'bots' ? botCount : 0, diff: botDiff, start: mode === 'bots' }); }
+function resumeSaved() { const s = S.get('dr_session'); askResume = false; startMode = null; if (s) send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' }); }
+function startNew() { askResume = false; if (startMode) return startFromHub(); dropSaved(); render(); }
 function dropSaved() { try { localStorage.removeItem('dr_snap'); } catch {} const s = S.get('dr_session'); if (s) send({ t: 'leave', code: s.code, token: s.token }); S.set('dr_session', null); }
 function leave() { dropSaved(); setTimeout(() => { history.replaceState(null, '', location.pathname); location.reload(); }, 300); }
 function soloWithBots() { return lobby && lobby.members.every(m => m.id === myId || (m.bot && !m.auto)); }
@@ -336,8 +348,7 @@ function gameHTML() {
     <div class="t-turn ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? `<span class="t-plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
     <div class="t-last" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
     <div class="t-icons">
-      ${wide ? '' : `<button class="t-ic chat" aria-label="Chat" ${on(() => { drawer = 'chat'; render(); })}>💬<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></button>`}
-      <button class="t-ic hide-s" aria-label="Turn log" ${on(() => { drawer = 'log'; render(); })} ${wide ? 'style="display:none"' : ''}>📜</button>
+      <button class="t-tog ${panelOn ? 'on' : ''}" role="switch" aria-checked="${panelOn}" aria-label="Chat and turn log" title="Chat & turn log: ${panelOn ? 'on' : 'off'} (C)" ${on(() => setPanel(!panelOn))}><span class="tl">💬</span><span class="sw"><i></i></span>${panelOn ? '' : `<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em>`}</button>
       ${V.winner || LEARN ? '' : `<button class="t-ic hide-s" aria-label="Pause" title="Pause (P)" ${on(() => send({ t: lobby.paused ? 'resume' : 'pause' }))}>${lobby.paused ? '▶' : '⏸'}</button>`}
       <button class="t-ic hide-s" aria-label="Sound" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
       <button class="t-ic" aria-label="Menu" ${on(showMenu)}>☰</button>
@@ -366,7 +377,7 @@ function gameHTML() {
     note = `<div class="t-note go">Play up to <b>${V.playsLeft}</b> more card${V.playsLeft === 1 ? '' : 's'}</div>`;
   }
   const lastMsg = (lobby.chat || []).slice(-1)[0];
-  const ticker = !wide && lastMsg ? `<div class="ticker t-ticker" ${on(() => { drawer = 'chat'; render(); })}><span>💬</span><b>${esc(lastMsg.name)}</b><span class="tt">${esc(lastMsg.text)}</span><em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></div>` : '';
+  const ticker = !wide && lastMsg ? `<div class="ticker t-ticker" ${on(() => setPanel(true, 'chat'))}><span>💬</span><b>${esc(lastMsg.name)}</b><span class="tt">${esc(lastMsg.text)}</span><em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></div>` : '';
   h += `<section class="t-mid">
     <div class="t-piles">
       <div class="t-pile" data-deck>${V.deckCount ? backHTML() : '<div class="t-slot"></div>'}<span>Deck · ${V.deckCount}</span></div>
@@ -395,7 +406,7 @@ function gameHTML() {
       ${canPlay ? `<button class="t-btn primary" ${on(endTurn)}>End turn</button>` : ''}</div>
     <div class="t-held ${canPlay || (V.phase === 'discard' && myTurn) ? 'live' : ''}" style="--n:${Math.max(hand.length, 1)}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div>
   </section></div>`;
-  h += (mode === 'two' ? `<aside class="t-side">${chatPanel()}</aside>` : mode === 'one' ? `<aside class="t-side">${tabsPanel()}</aside>` : '') + '</div>' + drawerHTML() + promptHTML(me);
+  h += (mode === 'two' ? `<aside class="t-side">${chatPanel()}</aside>` : mode === 'one' || mode === 'dock' ? `<aside class="t-side">${tabsPanel()}</aside>` : '') + '</div>' + drawerHTML() + promptHTML(me);
   return h;
 }
 
@@ -418,7 +429,7 @@ function pauseHTML() {
   const p = lobby.paused; if (!p || !V || V.winner) return '';
   return `<div class="pause"><div class="pbox"><div class="pic">⏸</div><h2>Paused</h2><div class="sub">${esc(p.by)} paused the game${p.left ? ` · ${Math.ceil(p.left / 1000)}s left on the clock` : ''}</div>
     <button class="btn primary big" ${on(() => send({ t: 'resume' }))}>▶ Resume</button>
-    <div class="prow"><button class="btn" ${on(showMenu)}>☰ Menu</button>${WIDE() ? "" : `<button class="btn" ${on(() => { drawer = "chat"; render(); })}>💬 Chat</button>`}</div>
+    <div class="prow"><button class="btn" ${on(showMenu)}>☰ Menu</button>${WIDE() ? "" : `<button class="btn" ${on(() => setPanel(true, "chat"))}>💬 Chat</button>`}</div>
     ${scoreHTML()}</div></div>`;
 }
 function promptHTML(me) {
@@ -775,7 +786,10 @@ function confirmSheet(title, sub, label, fn) { sheet(title, sub, '', [{ label, p
 
 // ================= v4: big timer, chat, side panels, dramatic effects =================
 let drawer = null, chatDraft = '', lastChatSeen = Number(S.get('dr_chatseen')) || 0, lastChatId = null, lastFx = null, prevSets = {}, clockState = { dl: null, last: null, up: false };
-const SIDE = () => innerWidth >= 2200 ? 'two' : innerWidth >= 1700 ? 'one' : 'none';
+// Chat + turn log is a switch, remembered per device: on = docked panel (side on big screens, strip on phones), off = hidden
+let panelOn = S.get('dr_panel'); if (panelOn == null) panelOn = innerWidth >= 860;
+const SIDE = () => !panelOn ? 'none' : innerWidth >= 2200 ? 'two' : innerWidth >= 860 ? 'one' : 'dock';
+function setPanel(v, tab) { panelOn = v; S.set('dr_panel', v); if (tab) { sideTab = tab; S.set('dr_tab', tab); } drawer = null; render(); if (v && tab === 'chat') { const ci = document.getElementById('chatin'); if (ci && innerWidth >= 860) ci.focus(); } }
 const WIDE = () => SIDE() !== 'none';
 let sideTab = S.get('dr_tab') || 'chat';
 const EMOTES = ['😂', '😈', '🔥', '😡', '👀', '💀', '🙏', 'GG'];
@@ -787,7 +801,7 @@ function sendChat(text) {
   send({ t: 'chat', text: t }); if (!text) chatDraft = '';
   const ci = document.getElementById('chatin'); if (ci && !text) ci.value = '';
 }
-function chatVisible() { const m = SIDE(); return m === 'two' || (m === 'one' && sideTab === 'chat') || drawer === 'chat'; }
+function chatVisible() { const m = SIDE(); return m === 'two' || ((m === 'one' || m === 'dock') && sideTab === 'chat') || drawer === 'chat'; }
 function tabsPanel() { return `<div class="stabs">${[['chat', '💬 Chat' + (sideTab !== 'chat' ? ` <em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em>` : '')], ['log', '📜 Turn log']].map(([k, t]) => `<button class="${sideTab === k ? 'on' : ''}" ${on(() => { sideTab = k; S.set('dr_tab', k); render(); })}>${t}</button>`).join('')}</div>${sideTab === 'chat' ? chatPanel() : logPanel()}`; }
 function unread() { return (lobby.chat || []).filter(m => m.id > lastChatSeen && m.by !== myId).length; }
 function msgsHTML() {
@@ -989,7 +1003,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'e' && V.turn === myId && V.phase === 'play' && !V.pending && !lobby.paused) endTurn();
   else if (k === 's') { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); }
   else if (k === 'm') { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); toast(SFX.muted ? 'Sound off' : 'Sound on'); }
-  else if (k === 'c') { e.preventDefault(); if (!WIDE()) { drawer = 'chat'; render(); } else if (SIDE() === 'one') { sideTab = 'chat'; render(); } const ci = document.getElementById('chatin'); if (ci) ci.focus(); }
+  else if (k === 'c') { e.preventDefault(); setPanel(!panelOn, 'chat'); }
 });
 
 // ================= Learn to play: a scripted local game vs Ava, on the real rules engine (no server) =================
