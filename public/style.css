@@ -788,3 +788,6 @@ body:has(.pause) .fxword,body:has(.pause) .banner,body:has(.pause) #spot,body:ha
   .table .center .ring.mine{width:clamp(86px,23cqh,118px)!important;height:clamp(86px,23cqh,118px)!important}
   .table>.center{--cw:clamp(58px,min(13cqh,12cqw),112px)!important;padding:2px 0 8px!important}
 }
+.panel.resume{border:2px solid var(--gold);box-shadow:0 0 24px rgba(255,207,63,.25)}
+.panel.resume .sub{color:#cfe4db;margin:-4px 0 12px;font-weight:700}
+.row2{display:flex;gap:8px}.row2 .btn{flex:1}

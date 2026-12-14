@@ -102,6 +102,16 @@ function botTalk(room, g, who, before) {
   const lp = g.lastPlay; if (!lp || lp.seq === before || lp.by !== who.id) return;
   const lines = TAUNTS[lp.card.action]; if (lines && Math.random() < .45) chat(room, who, lines[Math.floor(Math.random() * lines.length)]);
 }
+// someone leaves for good: mid-game a bot takes their seat; a room with no humans left is closed
+function removeMember(room, who) {
+  who.ws = null; who.token = null;
+  const g = room.game;
+  if (g && g.phase !== 'over') { who.bot = true; who.auto = false; who.left = true; g.say(`🚪 ${who.name} left — a bot took their seat`, 'big'); }
+  else room.members = room.members.filter(x => x !== who);
+  if (room.host === who.id) { const h = room.members.find(x => !x.bot); if (h) room.host = h.id; }
+  if (!room.members.some(x => !x.bot)) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.game = null; rooms.delete(room.code); return; }
+  room.paused = null; broadcast(room);
+}
 function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.paused = null;
   for (const m of room.members) if (m.auto) { m.bot = false; m.auto = false; } room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot }))); }
 
@@ -130,6 +140,12 @@ wss.on('connection', ws => {
       room = r; me = { id: id(), token: id() + id(), name, ws }; room.members.push(me); joined();
       return broadcast(room);
     }
+    if (m.t === 'leave') {
+      const r = rooms.get(String(m.code || '').toUpperCase()), who = r && m.token && r.members.find(x => x.token === m.token);
+      if (who) removeMember(r, who);
+      if (room === r) { room = null; me = null; }
+      return ws.send(JSON.stringify({ t: 'left' }));
+    }
     if (!room || !me) return;
     const host = room.host === me.id || (hostOffline(room) && !me.bot), lobby = !room.game;
     if (host && room.host !== me.id && hostOffline(room)) room.host = me.id; // host left: next player takes over
@@ -144,6 +160,7 @@ wss.on('connection', ws => {
       room.clockKey = null; return broadcast(room);
     }
     if (m.t === 'lobby' && host && room.game) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.paused = null; room.game = null;
+      room.members = room.members.filter(x => !x.left);
       for (const x of room.members) if (x.auto) { x.bot = false; x.auto = false; } return broadcast(room); }
     if (m.t === 'pause' && room.game && room.game.phase !== 'over' && !room.paused) {
       room.paused = { by: me.name, left: room.deadline ? Math.max(3000, room.deadline - Date.now()) : 0 };

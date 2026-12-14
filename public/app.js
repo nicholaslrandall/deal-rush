@@ -47,7 +47,7 @@ function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
   ws.onopen = () => {
     const s = S.get('dr_session');
-    if (s && (!roomParam || roomParam === s.code)) send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' });
+    if (s && roomParam === s.code) send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' });
   };
   ws.onmessage = e => handle(JSON.parse(e.data));
   ws.onclose = () => setTimeout(connect, 1200);
@@ -206,13 +206,16 @@ function homeHTML() {
   return `<div class="home">
     <div class="logo">DEAL<span>RUSH</span></div>
     <div class="tag">The fast property card game</div>
+    ${S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
+      <div class="row2"><button class="btn primary" ${on(() => { location.href = location.pathname + '?room=' + S.get('dr_session').code; })}>Rejoin</button>
+      <button class="btn" ${on(() => { dropSaved(); render(); toast('Left that game'); })}>Leave that game</button></div></div>` : ''}
     <div class="fan">${fan.map((c, i) => cardHTML(c, '', `style="transform:rotate(${(i - 2) * 9}deg) translateY(${Math.abs(i - 2) * 8}px)"`)).join('')}</div>
     <div class="panel"><h3>Your name</h3>${nameInput}</div>
     <div class="panel"><h3>Play vs bots</h3>
       <div class="chips">${[1, 2, 3, 4].map(n => `<button class="chipbtn ${n === botCount ? 'on' : ''}" ${on(() => { botCount = n; S.set('dr_bots', n); const nm = $('#name').value; render(); $('#name').value = nm; })}>${n}</button>`).join('')}</div>
-      <button class="btn primary" ${on(() => send({ t: 'create', name: getName(), bots: botCount, start: true }))}>Play now</button></div>
+      <button class="btn primary" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: botCount, start: true }); })}>Play now</button></div>
     <div class="panel"><h3>Play with friends</h3>
-      <button class="btn red" ${on(() => send({ t: 'create', name: getName(), bots: 0 }))}>Create a room</button>
+      <button class="btn red" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: 0 }); })}>Create a room</button>
       <div class="row"><input id="code" class="txt" maxlength="4" placeholder="CODE" style="text-transform:uppercase;text-align:center;letter-spacing:.2em">
       <button class="btn" ${on(() => { const c = $('#code').value.trim().toUpperCase(); if (c.length === 4) send({ t: 'join', code: c, name: getName() }); else toast('Enter the 4-letter code'); })}>Join</button></div>
       <div class="hint">Create a room, send the link, and add bots to fill empty seats.</div></div>
@@ -238,7 +241,9 @@ async function shareLink(url) {
   try { if (navigator.share) { await navigator.share({ title: 'Deal Rush', text: 'Join my Deal Rush game!', url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(url); toast('Link copied!'); } catch { prompt('Copy this link', url); }
 }
-function leave() { S.set('dr_session', null); history.replaceState(null, '', location.pathname); location.reload(); }
+function dropSaved() { const s = S.get('dr_session'); if (s) send({ t: 'leave', code: s.code, token: s.token }); S.set('dr_session', null); }
+function leave() { dropSaved(); setTimeout(() => { history.replaceState(null, '', location.pathname); location.reload(); }, 300); }
+function soloWithBots() { return lobby && lobby.members.every(m => m.id === myId || (m.bot && !m.auto)); }
 
 const nameOf = id => (V.players.find(p => p.id === id) || { name: '?' }).name;
 function findCard(id) { for (const p of V.players) for (const c of Object.keys(p.sets)) { const x = p.sets[c].cards.find(k => k.id === id); if (x) return x; } return null; }
@@ -657,7 +662,9 @@ function showMenu() {
       <button class="opt" ${on(() => { closeModal(); confirmSheet('Back to lobby?', 'Ends this game so you can change players or bots.', 'Back to lobby', () => send({ t: 'lobby' })); })}>🏠 Back to lobby</button>` : ''}
       ${host && lobby.games ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Reset the scoreboard?', 'Win counts go back to zero.', 'Reset scores', () => send({ t: 'resetScores' })); })}>🧹 Reset scoreboard</button>` : ''}
       ${innerWidth >= 860 ? `<div class="keys"><b>Shortcuts</b> <kbd>P</kbd> pause · <kbd>E</kbd> end turn · <kbd>S</kbd> sort · <kbd>C</kbd> chat · <kbd>M</kbd> mute · <kbd>Esc</kbd> close</div>` : ''}
-      <button class="opt danger" ${on(() => { closeModal(); confirmSheet('Leave the game?', 'You can rejoin from the same device with the room link.', 'Leave', leave); })}>🚪 Leave game</button>
+      ${soloWithBots()
+        ? `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('End this game?', 'Stops the game against the bots and takes you back to the home screen.', 'End game', leave); })}>⏹ End game</button>`
+        : `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('Leave the game?', V && !V.winner ? 'A bot takes your seat so everyone else can keep playing.' : 'You\'ll leave this room.', 'Leave', leave); })}>🚪 Leave game</button>`}
       <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Close</button></div>`);
 }
 function confirmSheet(title, sub, label, fn) { sheet(title, sub, '', [{ label, primary: true, fn }]); }
