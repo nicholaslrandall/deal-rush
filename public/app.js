@@ -68,7 +68,9 @@ document.addEventListener('click', e => {
 
 // ---------- networking ----------
 function connect() {
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  // Served through nicks-nexus.com/deal-rush (a proxy that can't carry sockets): talk to the game server directly
+  const wsHost = location.pathname.startsWith('/deal-rush') ? 'deal-rush.onrender.com' : location.host;
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + wsHost + '/ws');
   ws.onopen = () => {
     const s = S.get('dr_session');
     if (startMode) { const mode = startMode; startMode = null; dropSaved(); return send({ t: 'create', name: S.get('dr_name') || 'Player', bots: mode === 'bots' ? botCount : 0, start: mode === 'bots' }); }
