@@ -182,8 +182,8 @@ function gameHTML() {
   const i = V.players.indexOf(me), opps = [...V.players.slice(i + 1), ...V.players.slice(0, i)];
   const myTurn = V.turn === myId, pd = V.pending, canPlay = myTurn && V.phase === 'play' && !pd;
   const stars = n => `<span class="stars">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
-  const wide = WIDE();
-  let h = `<div class="gwrap ${wide ? 'wide' : ''}">${wide ? `<aside class="side">${logPanel()}</aside>` : ''}<div class="game"><div class="opps n${opps.length}">${opps.map(o => `<div class="opp ${V.turn === o.id ? 'active' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
+  const mode = SIDE(), wide = mode !== 'none';
+  let h = `<div class="gwrap ${mode}">${mode === 'two' ? `<aside class="side">${logPanel()}</aside>` : ''}<div class="game"><div class="opps n${opps.length}">${opps.map(o => `<div class="opp ${V.turn === o.id ? 'active' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="oname">${o.bot ? '🤖 ' : ''}${esc(o.name)}</div>
       <div class="ometa"><span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span class="cash ${bump(o)}">$<b>${sum(o.bank)}M</b></span>${stars(o.complete.length)}</div>
       <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => miniSet(o, c)).join('') || '<span class="nothing" style="font-size:11px">No properties yet</span>'}</div>
@@ -191,13 +191,13 @@ function gameHTML() {
     </div>`).join('')}</div>`;
   h += `<div class="status"><div class="turnpill ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? ` <span class="plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
     <div class="logline" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
-    <button class="mute" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); if (!SFX.muted) SFX.play('tap'); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
-    ${wide ? '' : `<button class="mute" aria-label="Turn log" ${on(() => { drawer = 'log'; render(); })}>📜</button>
-    <button class="mute" aria-label="Chat" ${on(() => { drawer = 'chat'; render(); })}>💬${unread() ? `<em class="badge">${unread()}</em>` : ''}</button>`}
+    <button class="mute opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); if (!SFX.muted) SFX.play('tap'); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
+    ${wide ? '' : `<button class="mute opt" aria-label="Turn log" ${on(() => { drawer = 'log'; render(); })}>📜</button>
+    <button class="mute wide" aria-label="Chat" ${on(() => { drawer = 'chat'; render(); })}>💬 Chat${unread() ? `<em class="badge">${unread()}</em>` : ''}</button>`}
     <button class="mute" aria-label="Menu" ${on(showMenu)}>☰</button></div>`;
   h += `<div class="table">
     <div class="center"><div class="pile">${V.deckCount ? backHTML() : '<div class="empty"></div>'}<div>${V.deckCount} left</div></div>
-      <div class="pile">${V.discardTop ? cardHTML(V.discardTop) : '<div class="empty"></div>'}<div>Discard</div></div></div>
+      <div class="pile">${V.discardTop ? cardHTML(V.discardTop) : '<div class="empty"></div>'}<div>Discard</div></div>${clockHTML()}</div>
     <div class="mine-h"><span>Your properties ${stars(me.complete.length)}</span><b>${me.complete.length}/3 sets</b></div>
     <div class="sets" data-mine-sets>${ORDER.filter(c => me.sets[c]).map(c => stackHTML(me, c, canPlay)).join('') || '<span class="nothing">Play property cards to build sets</span>'}</div>
     <div class="mine-h"><span>Your bank</span><b>${sum(me.bank)}M</b></div>
@@ -215,11 +215,13 @@ function gameHTML() {
   }
   if (V.phase !== 'discard') sel.clear();
   const hand = sortHand ? V.hand.slice().sort((a, b) => handRank(a) - handRank(b)) : V.hand;
-  h += `<div class="handwrap">${bar}<div class="handbar"><span class="lbl">Your hand · ${V.hand.length}</span>
+  const lastMsg = (lobby.chat || []).slice(-1)[0];
+  const ticker = !wide && lastMsg ? `<div class="ticker" ${on(() => { drawer = 'chat'; render(); })}><span>💬</span><b>${esc(lastMsg.name)}</b><span class="tt">${esc(lastMsg.text)}</span>${unread() ? `<em class="badge static">${unread()}</em>` : ''}<span class="open">Chat ›</span></div>` : '';
+  h += `<div class="handwrap">${ticker}${bar}<div class="handbar"><span class="lbl">Your hand · ${V.hand.length}</span>
     <button class="btn small ghost" ${on(() => { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); })}>${sortHand ? 'Sorted ✓' : 'Sort'}</button>
     ${canPlay ? `<button class="btn small primary" ${on(endTurn)}>End turn${V.playsLeft ? ` · ${V.playsLeft} left` : ''}</button>` : ''}</div>
     <div class="hand ${canPlay ? '' : 'dim'}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div></div></div>`;
-  h += (wide ? `<aside class="side">${chatPanel()}</aside>` : '') + '</div>' + clockHTML() + drawerHTML() + promptHTML(me);
+  h += (mode === 'two' ? `<aside class="side">${chatPanel()}</aside>` : mode === 'one' ? `<aside class="side">${tabsPanel()}</aside>` : '') + '</div>' + drawerHTML() + promptHTML(me);
   return h;
 }
 
@@ -250,7 +252,7 @@ function promptHTML(me) {
   if (pd.stage === 'respond' && pd.responder === myId) {
     const counter = myId !== target;
     const nope = V.hand.find(c => c.action === 'nope');
-    return `<div class="prompt"><div class="sheet"><h2>${counter ? `${esc(nameOf(target))} said Nope!` : `${esc(actor)} ${what}`}</h2>
+    return `<div class="prompt"><div class="sheet">${clockHTML('insheet')}<h2>${counter ? `${esc(nameOf(target))} said Nope!` : `${esc(actor)} ${what}`}</h2>
       <div class="sub">${counter ? 'Play your own Nope! to push your action through?' : 'You have a Nope! card. Use it?'}</div>
       ${whoPanel(counter ? target : pd.actor, counter ? 'Blocking you' : 'Coming for you')}
       <div class="big" style="--cw:120px">${cardHTML(nope)}</div>
@@ -263,7 +265,7 @@ function promptHTML(me) {
     for (const col of ORDER) if (me.sets[col]) { const g = me.sets[col]; [...g.cards, g.house, g.hotel].filter(Boolean).forEach(c => items.push({ c, g: COLORS[col].label + (me.complete.includes(col) ? ' ★' : '') })); }
     const pay = items.filter(x => x.c.value > 0), tot = sum(pay.filter(x => paySel.has(x.c.id)).map(x => x.c)), ok = tot >= pd.amount || paySel.size === pay.length;
     const groups = {}; pay.forEach(x => (groups[x.g] = groups[x.g] || []).push(x.c));
-    return `<div class="prompt"><div class="sheet"><h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay. No change is given.</div>${whoPanel(pd.actor, 'Paying')}
+    return `<div class="prompt"><div class="sheet">${clockHTML('insheet')}<h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay. No change is given.</div>${whoPanel(pd.actor, 'Paying')}
       ${Object.entries(groups).map(([g, cs]) => `<div class="pgroup"><h4>${esc(g)}</h4><div class="pickgrid">${cs.map(c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(() => { paySel.has(c.id) ? paySel.delete(c.id) : paySel.add(c.id); render(); }))).join('')}</div></div>`).join('')}
       <div class="paytotal ${ok ? 'ok' : ''}">${tot}M / ${pd.amount}M</div>
       <div class="opts"><button class="opt primary" ${ok ? '' : 'disabled style="opacity:.4"'} ${on(() => ok && move({ type: 'pay', cards: [...paySel].filter(id => pay.some(x => x.c.id === id)) }))}>Pay ${tot}M</button></div></div></div>`;
@@ -534,9 +536,11 @@ function confirmSheet(title, sub, label, fn) { sheet(title, sub, '', [{ label, p
 
 // ================= v4: big timer, chat, side panels, dramatic effects =================
 let drawer = null, chatDraft = '', lastChatSeen = Number(S.get('dr_chatseen')) || 0, lastChatId = null, lastFx = null, prevSets = {}, clockState = { dl: null, last: null, up: false };
-const WIDE = () => window.innerWidth >= 1180;
+const SIDE = () => innerWidth >= 1400 ? 'two' : innerWidth >= 900 ? 'one' : 'none';
+const WIDE = () => SIDE() !== 'none';
+let sideTab = S.get('dr_tab') || 'chat';
 const EMOTES = ['😂', '😈', '🔥', '😡', '👀', '💀', '🙏', 'GG'];
-addEventListener('resize', (() => { let w = WIDE(); return () => { if (WIDE() !== w) { w = WIDE(); drawer = null; if (V) render(); } }; })());
+addEventListener('resize', (() => { let w = SIDE(); return () => { if (SIDE() !== w) { w = SIDE(); drawer = null; if (V) render(); } }; })());
 document.addEventListener('input', e => { if (e.target.id === 'chatin') chatDraft = e.target.value; });
 document.addEventListener('keydown', e => { if (e.target.id === 'chatin' && e.key === 'Enter') { e.preventDefault(); sendChat(); } });
 function sendChat(text) {
@@ -544,7 +548,8 @@ function sendChat(text) {
   send({ t: 'chat', text: t }); if (!text) chatDraft = '';
   const ci = document.getElementById('chatin'); if (ci && !text) ci.value = '';
 }
-function chatVisible() { return WIDE() || drawer === 'chat'; }
+function chatVisible() { const m = SIDE(); return m === 'two' || (m === 'one' && sideTab === 'chat') || drawer === 'chat'; }
+function tabsPanel() { return `<div class="stabs">${[['chat', '💬 Chat' + (unread() && sideTab !== 'chat' ? ` (${unread()})` : '')], ['log', '📜 Turn log']].map(([k, t]) => `<button class="${sideTab === k ? 'on' : ''}" ${on(() => { sideTab = k; S.set('dr_tab', k); render(); })}>${t}</button>`).join('')}</div>${sideTab === 'chat' ? chatPanel() : logPanel()}`; }
 function unread() { return (lobby.chat || []).filter(m => m.id > lastChatSeen && m.by !== myId).length; }
 function chatPanel() {
   const msgs = lobby.chat || [];
@@ -561,23 +566,23 @@ function drawerHTML() {
   if (!drawer || WIDE()) return '';
   return `<div class="drawer"><div class="dback" ${on(() => { drawer = null; render(); })}></div><div class="dpanel">${drawer === 'chat' ? chatPanel() : logPanel()}</div></div>`;
 }
-function clockHTML() {
+function clockHTML(extra = '') {
   if (!V.deadline || V.winner) return '';
   const mine = V.needs === myId, left = secsLeft();
-  return `<div class="ring ${mine ? 'mine' : ''} ${left <= 10 ? 'low' : ''}" id="ring"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle class="arc" data-arc cx="50" cy="50" r="44" pathLength="100"/></svg>
+  return `<div class="ring ${extra} ${mine ? 'mine' : ''} ${left <= 10 ? 'low' : ''}"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle class="arc" data-arc cx="50" cy="50" r="44" pathLength="100"/></svg>
     <b data-clock>${left}</b><small>${mine ? 'YOUR MOVE' : esc(nameOf(V.needs))}</small></div>`;
 }
 // every 100ms: drive the ring, the countdown and the sounds
 setInterval(() => {
-  const ring = document.getElementById('ring');
+  const rings = document.querySelectorAll('.ring');
   if (!V || !V.deadline || V.winner) { document.body.classList.remove('urgent'); return; }
   if (clockState.dl !== V.deadline) clockState = { dl: V.deadline, last: null, up: false };
   const total = ((lobby.settings && lobby.settings.timer) || 40) * 1000, ms = V.deadline - (Date.now() + clockOff), left = Math.max(0, Math.ceil(ms / 1000)), mine = V.needs === myId;
-  if (ring) {
+  rings.forEach(ring => {
     ring.querySelector('[data-clock]').textContent = left;
     ring.querySelector('[data-arc]').style.strokeDashoffset = 100 - Math.max(0, Math.min(100, ms / total * 100));
     ring.classList.toggle('low', left <= 10); ring.classList.toggle('crit', left <= 5);
-  }
+  });
   document.body.classList.toggle('urgent', mine && left <= 10 && left > 0);
   if (left !== clockState.last) {
     clockState.last = left;
