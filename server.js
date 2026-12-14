@@ -23,6 +23,33 @@ const rooms = new Map();
 // ---- survive restarts/deploys: every update hands players a sealed (encrypted) snapshot of the room;
 // after a restart, the first player to reconnect hands it back and the game carries on.
 const zlib = require('zlib');
+// Names are vetted on Nick's Nexus (the hub); the game only trims them.
+const cleanName = s => String(s || 'Player').replace(/[\u0000-\u001f]/g, '').slice(0, 16).trim() || 'Player';
+
+// ---------- Nick's Nexus: player cards + result reporting ----------
+// NEXUS_URL (e.g. https://nicks-nexus.vercel.app) and NEXUS_KEY (same value as NEXUS_KEY_DEAL_RUSH on the nexus).
+const NEXUS_URL = (process.env.NEXUS_URL || '').replace(/\/$/, ''), NEXUS_KEY = process.env.NEXUS_KEY || '';
+function cleanCard(c) {
+  if (!c || typeof c !== 'object' || !NEXUS_URL) return null;
+  const avatar = String(c.avatar || '');
+  if (!avatar.startsWith(NEXUS_URL + '/') || avatar.length > 300) return null;
+  return { name: cleanName(c.name), level: Math.max(1, Math.min(999, parseInt(c.level, 10) || 1)), avatar };
+}
+const cleanNx = t => typeof t === 'string' && t.length < 600 ? t : null;
+function reportResult(room, g) {
+  if (!NEXUS_URL || !NEXUS_KEY) return;
+  const worth = p => g.completeColors(p).length * 1e4 + g.payable(p).reduce((a, c) => a + (c.value || 0), 0);
+  const ranked = g.players.slice().sort((a, b) => (b.id === g.winner) - (a.id === g.winner) || worth(b) - worth(a));
+  const players = ranked.map((p, i) => {
+    const m = room.members.find(x => x.id === p.id) || {};
+    const bot = !!(m.bot && !m.auto) || (!m.id && p.bot);
+    return { name: p.name, place: i + 1, bot, nx: bot ? undefined : m.nx || undefined, score: g.completeColors(p).length };
+  });
+  const body = JSON.stringify({ game: 'deal-rush', matchId: `${room.code}-${room.games}-${Date.now().toString(36)}`, players, meta: { room: room.code, turns: g.turnNo || 0 } });
+  fetch(NEXUS_URL + '/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + NEXUS_KEY }, body, signal: AbortSignal.timeout(8000) })
+    .then(r => { if (!r.ok) console.error('nexus report failed', r.status); })
+    .catch(e => console.error('nexus report failed', e.message));
+}
 const SNAP_KEY = crypto.createHash('sha256').update(process.env.SNAP_KEY || 'deal-rush-snapshot-key-v1').digest();
 function seal(room) {
   const g = room.game, plainGame = g ? JSON.parse(JSON.stringify(g)) : null;
@@ -56,13 +83,13 @@ function addBot(room) {
   const name = 'Bot ' + (BOT_NAMES.find(n => !used.has('Bot ' + n)) || room.members.length);
   room.members.push({ id: id(), name, bot: true });
 }
-const SPEED = { relaxed: 2600, normal: 1800, fast: 1000 };
+const SPEED = process.env.TEST_FAST_BOTS ? { relaxed: 5, normal: 5, fast: 5 } : { relaxed: 2600, normal: 1800, fast: 1000 }; // TEST_FAST_BOTS: for test/nexus.test.js
 const online = m => !!(m.ws && m.ws.readyState === 1);
 function hostOffline(room) { const h = room.members.find(m => m.id === room.host); return !h || !online(h); }
-function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, wins: room.wins || {}, games: room.games || 0, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
+function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, wins: room.wins || {}, games: room.games || 0, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
 function broadcast(room) {
   const g = room.game;
-  if (g && g.phase === 'over' && !g.counted && g.winner) { g.counted = true; room.wins = room.wins || {}; room.wins[g.winner] = (room.wins[g.winner] || 0) + 1; room.games = (room.games || 0) + 1; room.paused = null; }
+  if (g && g.phase === 'over' && !g.counted && g.winner) { g.counted = true; room.wins = room.wins || {}; room.wins[g.winner] = (room.wins[g.winner] || 0) + 1; room.games = (room.games || 0) + 1; room.paused = null; reportResult(room, g); }
   if (room.paused) { clearTimeout(room.timer); room.timer = null; clearTimeout(room.clock); room.clock = null; room.deadline = null; }
   else armClock(room);
   const info = roomInfo(room), now = Date.now(), snap = room.game && room.game.phase !== 'over' ? seal(room) : null;
@@ -151,10 +178,10 @@ wss.on('connection', ws => {
   const joined = () => ws.send(JSON.stringify({ t: 'joined', code: room.code, token: me.token, id: me.id }));
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
-    const name = String(m.name || 'Player').slice(0, 16).trim() || 'Player';
+    const card = cleanCard(m.card), nx = cleanNx(m.nx), name = card ? card.name : cleanName(m.name);
     if (m.t === 'create') {
       room = { code: newCode(), members: [], game: null, timer: null, settings: { timer: 40, speed: 'normal' } };
-      me = { id: id(), token: id() + id(), name, ws }; room.host = me.id; room.members.push(me);
+      me = { id: id(), token: id() + id(), name, ws, nx, card }; room.host = me.id; room.members.push(me);
       for (let i = 0; i < Math.min(4, Math.max(0, m.bots | 0)); i++) addBot(room);
       rooms.set(room.code, room); joined();
       if (m.start && room.members.length >= 2) startGame(room);
@@ -163,10 +190,10 @@ wss.on('connection', ws => {
     if (m.t === 'join') {
       const r = rooms.get(String(m.code || '').toUpperCase()); if (!r) return err('Room not found', true);
       const back = m.token && r.members.find(x => x.token === m.token);
-      if (back) { room = r; me = back; me.ws = ws; joined(); return broadcast(room); }
+      if (back) { room = r; me = back; me.ws = ws; if (nx) { me.nx = nx; me.card = card; } joined(); return broadcast(room); }
       if (r.game && r.game.phase !== 'over') return err('That game already started', true);
       if (r.members.length >= 5) return err('Room is full (5 max)', true);
-      room = r; me = { id: id(), token: id() + id(), name, ws }; room.members.push(me); joined();
+      room = r; me = { id: id(), token: id() + id(), name, ws, nx, card }; room.members.push(me); joined();
       return broadcast(room);
     }
     if (m.t === 'restore') {

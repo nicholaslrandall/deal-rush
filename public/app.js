@@ -30,6 +30,30 @@ const $ = s => document.querySelector(s);
 const S = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
 const roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 
+// ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
+const NXQ = new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.vercel.app';
+let startMode = ['bots', 'create'].includes(NXQ.get('mode')) ? NXQ.get('mode') : null, nxCard = S.get('dr_card');
+(() => {
+  const t = NXQ.get('nx'), hub = NXQ.get('nxhub'), nm = NXQ.get('nxname');
+  if (t && hub && /^https?:\/\/[^/]+$/.test(hub)) { S.set('dr_nx', { t, hub }); if (nm) S.set('dr_name', nm.slice(0, 16)); }
+  if (t || startMode) history.replaceState(null, '', location.pathname + (roomParam ? '?room=' + roomParam : ''));
+})();
+async function loadCard() {
+  const nx = S.get('dr_nx'); if (!nx) return;
+  try {
+    const r = await fetch(nx.hub + '/api/card?t=' + encodeURIComponent(nx.t), { signal: AbortSignal.timeout(3000) });
+    if (r.ok) { nxCard = await r.json(); S.set('dr_card', nxCard); S.set('dr_name', nxCard.name.slice(0, 16)); if (!lobby) render(); }
+    else if (r.status === 404) { S.set('dr_nx', null); S.set('dr_card', null); nxCard = null; }
+  } catch { }
+}
+// a member's hero picture + level badge (or the old letter/robot bubble)
+function face(id, fallback) {
+  const m = lobby && lobby.members.find(x => x.id === id), c = m && m.card;
+  if (!c) return fallback;
+  return `<img class="nx-av" src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer"><span class="nx-lv" title="Level ${c.level}">${c.level}</span>`;
+}
+const lvTag = id => { const m = lobby && lobby.members.find(x => x.id === id); return m && m.card ? `<span class="nx-lvl" title="Nexus level">LV${m.card.level}</span>` : ''; };
+
 let clockOff = 0, sortHand = S.get('dr_sort') !== false;
 let seen = new Set(), seenNext = new Set(), firstPaint = true, lastSeq = 0, lastTurn = null, lastWinner = null, prevBank = {};
 let ws, lobby = null, V = null, myId = null, botCount = S.get('dr_bots') || 2, sel = new Set(), paySel = new Set(), payKey = '';
@@ -47,12 +71,16 @@ function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
   ws.onopen = () => {
     const s = S.get('dr_session');
+    if (startMode) { const mode = startMode; startMode = null; dropSaved(); return send({ t: 'create', name: S.get('dr_name') || 'Player', bots: mode === 'bots' ? botCount : 0, start: mode === 'bots' }); }
     if (s && roomParam === s.code) send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' });
   };
   ws.onmessage = e => handle(JSON.parse(e.data));
   ws.onclose = () => setTimeout(connect, 1200);
 }
-function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Reconnecting…'); }
+function send(m) {
+  if ((m.t === 'create' || m.t === 'join') && S.get('dr_nx')) { m.nx = S.get('dr_nx').t; if (nxCard) m.card = { name: nxCard.name, level: nxCard.level, avatar: nxCard.avatar }; }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Reconnecting…');
+}
 const move = m => send({ t: 'act', move: m });
 let lastSig = '', restoring = false;
 function handle(m) {
@@ -206,7 +234,12 @@ function restoreScroll(saved, pk) {
 function getName() { const el = $('#name'); const n = (el ? el.value : S.get('dr_name') || '').trim().slice(0, 16) || 'Player'; S.set('dr_name', n); return n; }
 function homeHTML() {
   const fan = [{ type: 'action', action: 'dealbreaker', name: 'Heist', value: 5 }, { type: 'prop', colors: ['darkblue'], name: 'Midnight Bay', value: 4 }, { type: 'money', value: 10 }, { type: 'action', action: 'nope', name: 'Nope!', value: 4 }, { type: 'wild', colors: ['red', 'yellow'], value: 3 }];
-  const nameInput = `<input id="name" class="txt" maxlength="16" placeholder="Your name" value="${esc(S.get('dr_name') || '')}" autocomplete="off">`;
+  // Signed in on Nick's Nexus: play as your hero (name comes from the hub). Otherwise a guest name box.
+  const nameInput = nxCard
+    ? `<div class="nx-me"><img src="${esc(nxCard.avatar)}" alt="" referrerpolicy="no-referrer"><div><small>Playing as</small><b>${esc(nxCard.name)} <span class="nx-lvl">LV${nxCard.level}</span></b></div>
+       <a href="${esc((S.get('dr_nx') || {}).hub || NEXUS_HUB)}/profile">Edit hero</a></div>`
+    : `<input id="name" class="txt" maxlength="16" placeholder="Your name" value="${esc(S.get('dr_name') || '')}" autocomplete="off">
+       <a class="nx-cta" href="${NEXUS_HUB}/">✦ Sign in on Nick's Nexus to play as your hero and earn XP</a>`;
   if (roomParam) return `<div class="home"><div class="logo">DEAL<span>RUSH</span></div>
     <div class="panel"><h3>Join room ${esc(roomParam)}</h3>${nameInput}
     <button class="btn primary" ${on(() => send({ t: 'join', code: roomParam, name: getName() }))}>Join game</button>
@@ -218,7 +251,7 @@ function homeHTML() {
       <div class="row2"><button class="btn primary" ${on(() => { location.href = location.pathname + '?room=' + S.get('dr_session').code; })}>Rejoin</button>
       <button class="btn" ${on(() => { dropSaved(); render(); toast('Left that game'); })}>Leave that game</button></div></div>` : ''}
     <div class="fan">${fan.map((c, i) => cardHTML(c, '', `style="transform:rotate(${(i - 2) * 9}deg) translateY(${Math.abs(i - 2) * 8}px)"`)).join('')}</div>
-    <div class="panel"><h3>Your name</h3>${nameInput}</div>
+    <div class="panel"><h3>${nxCard ? "You" : "Your name"}</h3>${nameInput}</div>
     <div class="panel"><h3>Play vs bots</h3>
       <div class="chips">${[1, 2, 3, 4].map(n => `<button class="chipbtn ${n === botCount ? 'on' : ''}" ${on(() => { botCount = n; S.set('dr_bots', n); const nm = $('#name').value; render(); $('#name').value = nm; })}>${n}</button>`).join('')}</div>
       <button class="btn primary" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: botCount, start: true }); })}>Play now</button></div>
@@ -239,7 +272,7 @@ function lobbyHTML() {
       <div class="hint">${esc(url)}</div></div>
     ${settingsHTML(host)}
     <div class="panel"><h3>Players (${lobby.members.length}/5)</h3>
-      ${lobby.members.map(m => `<div class="member"><span class="dot ${m.online ? '' : 'off'}"></span>${m.bot ? '🤖 ' : ''}${esc(m.name)}${m.id === lobby.host ? ' 👑' : ''}<span class="you">${m.id === myId ? 'you' : host && !m.bot ? `<button class="btn small" ${on(() => send({ t: 'kick', id: m.id }))}>Remove</button>` : ''}</span></div>`).join('')}
+      ${lobby.members.map(m => `<div class="member"><span class="dot ${m.online ? '' : 'off'}"></span>${m.card ? `<span class="nx-mini">${face(m.id, '')}</span>` : ''}${m.bot ? '🤖 ' : ''}${esc(m.name)} ${lvTag(m.id)}${m.id === lobby.host ? ' 👑' : ''}<span class="you">${m.id === myId ? 'you' : host && !m.bot ? `<button class="btn small" ${on(() => send({ t: 'kick', id: m.id }))}>Remove</button>` : ''}</span></div>`).join('')}
       ${host ? `<div class="row"><button class="btn small" ${lobby.members.length >= 5 ? 'disabled' : ''} ${on(() => send({ t: 'addBot' }))}>+ Add bot</button><button class="btn small" ${nb ? '' : 'disabled'} ${on(() => send({ t: 'removeBot' }))}>− Remove bot</button></div>
       <button class="btn primary" ${lobby.members.length < 2 ? 'disabled' : ''} ${on(() => send({ t: 'start' }))}>Start game</button>` : `<div class="hint">Waiting for the host to start…</div>`}
     </div>
@@ -284,8 +317,8 @@ function gameHTML() {
   // ---- opponents' seats ----
   h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="t-head">
-        <div class="t-av">${o.bot ? '🤖' : esc(o.name[0].toUpperCase())}</div>
-        <div class="t-who"><b>${esc(o.name)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount} in hand</span></div>
+        <div class="t-av">${face(o.id, o.bot ? '🤖' : esc(o.name[0].toUpperCase()))}</div>
+        <div class="t-who"><b>${esc(o.name)} ${lvTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount} in hand</span></div>
         ${bills(o)}${plaque(o)}
       </div>
       <div class="t-sets fit" data-sets>${setsOf(o) || '<div class="t-empty">No properties yet</div>'}</div>
@@ -316,7 +349,7 @@ function gameHTML() {
   h += `<section class="t-mine" data-pid="${myId}">
     <div class="t-mybank" data-mine-bank ${on(() => showCards('Your bank', me.bank))}>${plaque(me, true)}${bills(me)}</div>
     <div class="t-mysets">
-      <div class="t-label">Your properties ${pips(me.complete.length)} <span>${me.complete.length}/3 sets</span></div>
+      <div class="t-label">${lobby && lobby.members.find(x => x.id === myId && x.card) ? `<span class="nx-mini">${face(myId, '')}</span>` : ''}Your properties ${pips(me.complete.length)} <span>${me.complete.length}/3 sets</span></div>
       <div class="t-sets fit mine" data-mine-sets>${setsOf(me, true) || '<div class="t-empty">Play property cards to build sets</div>'}</div>
     </div>
   </section>`;
@@ -337,7 +370,7 @@ function gameHTML() {
 
 function whoPanel(id, label) {
   const o = V.players.find(p => p.id === id); if (!o) return '';
-  return `<div class="who"><div class="who-h"><span>${label}</span><b>${o.bot ? '🤖 ' : ''}${esc(o.name)}</b>
+  return `<div class="who"><div class="who-h"><span>${label}</span><b>${o.bot ? '🤖 ' : ''}${esc(o.name)} ${lvTag(o.id)}</b>
     <span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span class="cashpill ${sum(o.bank) ? '' : 'zero'}"><small>BANK</small><b>${sum(o.bank)}M</b></span>
     <span class="stars">${[0, 1, 2].map(k => `<i class="${k < o.complete.length ? 'on' : ''}">★</i>`).join('')}</span></div>
     <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
@@ -348,7 +381,7 @@ function isHost() { const me = lobby.members.find(m => m.id === myId); return lo
 function scoreHTML() {
   if (!lobby.games) return '';
   const rows = lobby.members.map(m => [m, lobby.wins[m.id] || 0]).sort((a, b) => b[1] - a[1]);
-  return `<div class="score"><div class="sh">🏆 Scoreboard · ${lobby.games} game${lobby.games > 1 ? 's' : ''}</div>${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)}</span><b>${n}</b></div>`).join('')}</div>`;
+  return `<div class="score"><div class="sh">🏆 Scoreboard · ${lobby.games} game${lobby.games > 1 ? 's' : ''}</div>${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)} ${lvTag(m.id)}</span><b>${n}</b></div>`).join('')}</div>`;
 }
 function pauseHTML() {
   const p = lobby.paused; if (!p || !V || V.winner) return '';
@@ -510,7 +543,7 @@ function moveWild(c, from) {
 }
 
 render();
-connect();
+Promise.race([loadCard(), new Promise(r => setTimeout(r, 2500))]).finally(connect);
 
 function effects() {
   moreEffects();
