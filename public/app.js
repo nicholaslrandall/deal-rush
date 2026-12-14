@@ -54,10 +54,11 @@ function connect() {
 }
 function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Reconnecting…'); }
 const move = m => send({ t: 'act', move: m });
-let lastSig = '';
+let lastSig = '', restoring = false;
 function handle(m) {
-  if (m.t === 'joined') { myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); history.replaceState(null, '', '?room=' + m.code); }
+  if (m.t === 'joined') { restoring = false; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); history.replaceState(null, '', '?room=' + m.code); }
   else if (m.t === 'state') {
+    if (m.snap && lobby !== undefined) { try { localStorage.setItem('dr_snap', JSON.stringify({ code: m.room.code, snap: m.snap })); } catch {} }
     const wasTurn = V && V.needs === myId;
     const sig = JSON.stringify(m.game) + JSON.stringify({ ...m.room, chat: 0 }), chatOnly = V && m.game && sig === lastSig; lastSig = sig;
     lobby = m.room; V = m.game; clockOff = (m.now || Date.now()) - Date.now();
@@ -66,6 +67,10 @@ function handle(m) {
     render();
   }
   else if (m.t === 'error') {
+    // server restarted (e.g. an update): bring our game back from the sealed snapshot
+    const s = S.get('dr_session'), snap = (() => { try { return JSON.parse(localStorage.getItem('dr_snap')); } catch { return null; } })();
+    if (m.msg === 'Room not found' && s && snap && snap.code === s.code && !restoring) { restoring = true; toast('Restoring your game…'); return send({ t: 'restore', snap: snap.snap, token: s.token }); }
+    restoring = false;
     toast(m.msg);
     if (m.fatal) { S.set('dr_session', null); lobby = null; V = null; history.replaceState(null, '', location.pathname); render(); }
   }
@@ -161,14 +166,17 @@ function fitBox(box, H, step, max, min) {
   box.style.flexWrap = best.r > 1 ? 'wrap' : 'nowrap';
 }
 function fitAll() {
-  if (!V || innerWidth < 860) return;
-  document.querySelectorAll('.osets.big').forEach(b => fitBox(b, b.clientHeight, .40, 130, 40));
-  const t = document.querySelector('.table'), sets = t && t.querySelector('.sets');
-  if (sets) {
-    let after = 0, el = sets.nextElementSibling; while (el) { after += el.getBoundingClientRect().height + 8; el = el.nextElementSibling; }
-    const H = t.clientHeight - (sets.getBoundingClientRect().top - t.getBoundingClientRect().top) - after - 16;
-    fitBox(sets, H, .52, 120, 42);
-  }
+  if (!V) return;
+  const small = innerWidth < 860;
+  document.querySelectorAll('.t-sets.fit').forEach(b => {
+    const mine = b.classList.contains('mine');
+    if (small) { // phones: one swipeable row, cards as tall as the space allows
+      const st = mine ? .31 : .27, tallest = Math.max(1, ...[...b.querySelectorAll('.stack')].map(x => x.querySelectorAll('.card').length));
+      b.style.setProperty('--mw', Math.round(Math.max(44, Math.min(mine ? 96 : 84, (b.clientHeight - 16) / (1.45 + st * (tallest - 1))))) + 'px');
+      return;
+    }
+    fitBox(b, b.clientHeight, mine ? .31 : .27, mine ? 120 : 112, small ? 50 : 40);
+  });
   fitBands();
 }
 function fitBands() {
@@ -179,7 +187,7 @@ function fitBands() {
   });
 }
 addEventListener('resize', () => requestAnimationFrame(fitAll));
-const SCROLLERS = ['.game', '.table', '.hand', '.sheet', '.osets', '.opps', '.tlog', '.msgs', '.pickgrid', '.dpanel'];
+const SCROLLERS = ['.t-held', '.t-seats', '.t-sets', '.sheet', '.tlog', '.msgs', '.pickgrid', '.dpanel'];
 function saveScroll() {
   const out = {};
   for (const sel of SCROLLERS) out[sel] = [...document.querySelectorAll(sel)].map(e => [e.scrollTop, e.scrollLeft, e.scrollHeight - e.scrollTop - e.clientHeight < 40]);
@@ -241,7 +249,7 @@ async function shareLink(url) {
   try { if (navigator.share) { await navigator.share({ title: 'Deal Rush', text: 'Join my Deal Rush game!', url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(url); toast('Link copied!'); } catch { prompt('Copy this link', url); }
 }
-function dropSaved() { const s = S.get('dr_session'); if (s) send({ t: 'leave', code: s.code, token: s.token }); S.set('dr_session', null); }
+function dropSaved() { try { localStorage.removeItem('dr_snap'); } catch {} const s = S.get('dr_session'); if (s) send({ t: 'leave', code: s.code, token: s.token }); S.set('dr_session', null); }
 function leave() { dropSaved(); setTimeout(() => { history.replaceState(null, '', location.pathname); location.reload(); }, 300); }
 function soloWithBots() { return lobby && lobby.members.every(m => m.id === myId || (m.bot && !m.auto)); }
 
@@ -253,49 +261,77 @@ function gameHTML() {
   const me = V.players.find(p => p.id === myId);
   const i = V.players.indexOf(me), opps = [...V.players.slice(i + 1), ...V.players.slice(0, i)];
   const myTurn = V.turn === myId, pd = V.pending, canPlay = myTurn && V.phase === 'play' && !pd;
-  const stars = n => `<span class="stars">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
   const mode = SIDE(), wide = mode !== 'none';
-  let h = `<div class="gwrap ${mode}">${mode === 'two' ? `<aside class="side">${logPanel()}</aside>` : ''}<div class="game"><div class="opps n${opps.length}">${opps.map(o => `<div class="opp ${V.turn === o.id ? 'active' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
-      <div class="ohead"><div class="oname">${o.bot ? '🤖 ' : ''}${esc(o.name)}</div>
-      <div class="ometa"><span class="backs" title="Cards in hand (hidden)">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span>${stars(o.complete.length)}</div>
-      <div class="ocash ${bump(o)}"><span class="cashpill ${sum(o.bank) ? '' : 'zero'}"><small>BANK</small><b>${sum(o.bank)}M</b></span><span class="bills">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="bill m${c.value}">${c.value}M</span>`).join('')}</span></div></div>
-      <div class="osets big" style="--ns:${Math.max(3, ORDER.filter(c => o.sets[c]).length)}">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false, true)).join('') || '<span class="nothing">No properties yet</span>'}</div>
-    </div>`).join('')}</div>`;
-  h += `<div class="status"><div class="turnpill ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? ` <span class="plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
-    <div class="logline" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
-    <button class="mute opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); if (!SFX.muted) SFX.play('tap'); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
-    ${wide ? '' : `<button class="mute opt" aria-label="Turn log" ${on(() => { drawer = 'log'; render(); })}>📜</button>
-    <button class="mute wide" aria-label="Chat" ${on(() => { drawer = 'chat'; render(); })}>💬 Chat<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></button>`}
-    ${V.winner ? '' : `<button class="mute opt" aria-label="Pause" title="Pause (P)" ${on(() => send({ t: lobby.paused ? 'resume' : 'pause' }))}>${lobby.paused ? '▶' : '⏸'}</button>`}
-    <button class="mute" aria-label="Menu" ${on(showMenu)}>☰</button></div>`;
-  h += `<div class="table">
-    <div class="center"><div class="pile">${V.deckCount ? backHTML() : '<div class="empty"></div>'}<div>${V.deckCount} left</div></div>
-      <div class="pile">${V.discardTop ? cardHTML(V.discardTop) : '<div class="empty"></div>'}<div>Discard</div></div>${clockHTML()}</div>
-    <div class="mine-h"><span>Your properties ${stars(me.complete.length)}</span><b>${me.complete.length}/3 sets</b></div>
-    <div class="sets" data-mine-sets style="--ns:${Math.max(4, ORDER.filter(c => me.sets[c]).length)}">${ORDER.filter(c => me.sets[c]).map(c => stackHTML(me, c, canPlay)).join('') || '<span class="nothing">Play property cards to build sets</span>'}</div>
-    <div class="mine-h"><span>Your bank</span><b>${sum(me.bank)}M</b></div>
-    <div class="bankpile" data-mine-bank ${on(() => showCards('Your bank', me.bank))}><span class="cashpill big ${bump(me)} ${sum(me.bank) ? '' : 'zero'}"><small>YOUR BANK</small><b>${sum(me.bank)}M</b></span><div class="bankmini">${me.bank.map(c => `<span>${c.value}M</span>`).join('') || '<span class="nothing" style="background:none">Empty</span>'}</div></div>
-    ${wide ? '' : `<div class="mine-h"><span>Turn log</span><button class="linkbtn" ${on(() => { drawer = 'log'; render(); })}>Full log ›</button></div>
-    <div class="tlog" ${on(() => { drawer = 'log'; render(); })}>${logHTML(V.log.slice(-10), true)}</div>`}
-  </div>`;
-  // waiting / discard bars
-  let bar = '';
+  const pips = n => `<span class="t-pips">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
+  const plaque = (p, big) => { const v = sum(p.bank); return `<div class="t-cash ${big ? 'big' : ''} ${v ? '' : 'zero'} ${bump(p)}"><span class="lbl">${big ? 'Your bank' : 'Bank'}</span><b>${v}M</b></div>`; };
+  const bills = p => p.bank.length ? `<div class="t-bills">${p.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="bill m${c.value}">${c.value}</span>`).join('')}</div>` : '';
+  const setsOf = (p, mine) => ORDER.filter(c => p.sets[c]).map(c => stackHTML(p, c, mine && canPlay, true)).join('');
+
+  // ---- top bar ----
+  let h = `<div class="t-wrap ${mode}"><div class="tb">
+  <header class="t-top">
+    <div class="t-turn ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? `<span class="t-plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
+    <div class="t-last" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
+    <div class="t-icons">
+      ${wide ? '' : `<button class="t-ic chat" aria-label="Chat" ${on(() => { drawer = 'chat'; render(); })}>💬<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></button>`}
+      <button class="t-ic hide-s" aria-label="Turn log" ${on(() => { drawer = 'log'; render(); })} ${wide ? 'style="display:none"' : ''}>📜</button>
+      ${V.winner ? '' : `<button class="t-ic hide-s" aria-label="Pause" title="Pause (P)" ${on(() => send({ t: lobby.paused ? 'resume' : 'pause' }))}>${lobby.paused ? '▶' : '⏸'}</button>`}
+      <button class="t-ic hide-s" aria-label="Sound" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
+      <button class="t-ic" aria-label="Menu" ${on(showMenu)}>☰</button>
+    </div>
+  </header>`;
+
+  // ---- opponents' seats ----
+  h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
+      <div class="t-head">
+        <div class="t-av">${o.bot ? '🤖' : esc(o.name[0].toUpperCase())}</div>
+        <div class="t-who"><b>${esc(o.name)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount} in hand</span></div>
+        ${bills(o)}${plaque(o)}
+      </div>
+      <div class="t-sets fit" data-sets>${setsOf(o) || '<div class="t-empty">No properties yet</div>'}</div>
+    </div>`).join('')}</section>`;
+
+  // ---- middle of the table ----
+  let note = '';
   if (V.phase === 'discard' && myTurn) {
     const need = V.hand.length - 7;
-    bar = `<div class="discardbar"><span>Too many cards — pick ${need} to discard (${sel.size}/${need})</span><button class="btn small" style="background:#fff;color:#222" ${sel.size === need ? '' : 'disabled'} ${on(() => { move({ type: 'discard', cards: [...sel] }); sel.clear(); })}>Discard</button></div>`;
+    note = `<div class="t-note warn"><span>Too many cards — pick <b>${need}</b> to discard (${sel.size}/${need})</span><button class="btn small" ${sel.size === need ? '' : 'disabled'} ${on(() => { move({ type: 'discard', cards: [...sel] }); sel.clear(); })}>Discard</button></div>`;
   } else if (pd && V.needs !== myId) {
-    bar = `<div class="waitbar"><span class="spin"></span>Waiting for ${esc(nameOf(V.needs))} to ${pd.stage === 'pay' ? 'pay' : 'respond'}…</div>`;
+    note = `<div class="t-note"><span class="spin"></span>Waiting for <b>${esc(nameOf(V.needs))}</b> to ${pd.stage === 'pay' ? 'pay' : 'respond'}…</div>`;
+  } else if (canPlay) {
+    note = `<div class="t-note go">Play up to <b>${V.playsLeft}</b> more card${V.playsLeft === 1 ? '' : 's'}</div>`;
   }
+  const lastMsg = (lobby.chat || []).slice(-1)[0];
+  const ticker = !wide && lastMsg ? `<div class="ticker t-ticker" ${on(() => { drawer = 'chat'; render(); })}><span>💬</span><b>${esc(lastMsg.name)}</b><span class="tt">${esc(lastMsg.text)}</span><em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></div>` : '';
+  h += `<section class="t-mid">
+    <div class="t-piles">
+      <div class="t-pile" data-deck>${V.deckCount ? backHTML() : '<div class="t-slot"></div>'}<span>Deck · ${V.deckCount}</span></div>
+      <div class="t-pile" data-discard>${V.discardTop ? cardHTML(V.discardTop) : '<div class="t-slot"></div>'}<span>Discard</span></div>
+      ${clockHTML('t-clock')}
+    </div>
+    <div class="t-midinfo">${note}${ticker}</div>
+  </section>`;
+
+  // ---- my side of the table ----
+  h += `<section class="t-mine" data-pid="${myId}">
+    <div class="t-mybank" data-mine-bank ${on(() => showCards('Your bank', me.bank))}>${plaque(me, true)}${bills(me)}</div>
+    <div class="t-mysets">
+      <div class="t-label">Your properties ${pips(me.complete.length)} <span>${me.complete.length}/3 sets</span></div>
+      <div class="t-sets fit mine" data-mine-sets>${setsOf(me, true) || '<div class="t-empty">Play property cards to build sets</div>'}</div>
+    </div>
+  </section>`;
+
+  // ---- my hand ----
   if (V.phase !== 'discard') sel.clear();
   const hand = sortHand ? V.hand.slice().sort((a, b) => handRank(a) - handRank(b)) : V.hand;
-  const lastMsg = (lobby.chat || []).slice(-1)[0];
-  const ticker = !wide && lastMsg ? `<div class="ticker" ${on(() => { drawer = 'chat'; render(); })}><span>💬</span><b>${esc(lastMsg.name)}</b><span class="tt">${esc(lastMsg.text)}</span><em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em><span class="open">Chat ›</span></div>` : '';
   const meM = lobby.members.find(m => m.id === myId), autoBar = meM && meM.auto ? `<div class="autobar">🤖 A bot is playing for you <button class="btn small primary" ${on(() => send({ t: 'reclaim' }))}>Take back control</button></div>` : '';
-  h += `<div class="handwrap">${autoBar}${ticker}${bar}<div class="handbar"><span class="lbl">Your hand · ${V.hand.length}</span>
-    <button class="btn small ghost" ${on(() => { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); })}>${sortHand ? 'Sorted ✓' : 'Sort'}</button>
-    ${canPlay ? `<button class="btn small primary" ${on(endTurn)}>End turn${V.playsLeft ? ` · ${V.playsLeft} left` : ''}</button>` : ''}</div>
-    <div class="hand ${canPlay ? "" : "dim"}" style="--n:${Math.max(hand.length, 2)}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div></div></div>`;
-  h += (mode === 'two' ? `<aside class="side">${chatPanel()}</aside>` : mode === 'one' ? `<aside class="side">${tabsPanel()}</aside>` : '') + '</div>' + drawerHTML() + promptHTML(me);
+  h += `<section class="t-hand">${autoBar}
+    <div class="t-handbar"><span class="t-label">Your hand · ${V.hand.length}</span>
+      <button class="t-btn" ${on(() => { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); })}>${sortHand ? 'Sorted ✓' : 'Sort'}</button>
+      ${canPlay ? `<button class="t-btn primary" ${on(endTurn)}>End turn</button>` : ''}</div>
+    <div class="t-held ${canPlay || (V.phase === 'discard' && myTurn) ? 'live' : ''}" style="--n:${Math.max(hand.length, 1)}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div>
+  </section></div>`;
+  h += (mode === 'two' ? `<aside class="t-side">${chatPanel()}</aside>` : mode === 'one' ? `<aside class="t-side">${tabsPanel()}</aside>` : '') + '</div>' + drawerHTML() + promptHTML(me);
   return h;
 }
 
@@ -501,7 +537,7 @@ let spotUntil = 0, prevDeck = null;
 const PLAYWORD = { rent: ['RENT DUE!', 'gold'], birthday: ['PARTY TIME!', 'pink'], debt: ['PAY UP!', 'orange'], passgo: ['PAYDAY!', 'green'], doublerent: ['DOUBLE UP!', 'red'], house: ['HOUSE BUILT!', 'green small'], hotel: ['HOTEL BUILT!', 'red small'] };
 function playAnim(lp) {
   if (!V) return;
-  const c = lp.card, by = lp.by, pile = document.querySelector('.center .pile:nth-child(2)') || document.querySelector('.center');
+  const c = lp.card, by = lp.by, pile = document.querySelector('[data-discard]') || document.querySelector('.t-mid');
   if (lp.how === 'bank') { const to = pidEl(by, 'bank'); coins(Math.min(c.value, 5), pile, to); floatText(to, `+${c.value}M`, 'pos'); return; }
   if (lp.how === 'prop') { const to = pidEl(by, 'sets'); fly([c], pile, to); return; }
   const key = c.type === 'rent' ? 'rent' : c.action, w = PLAYWORD[key];
@@ -520,7 +556,7 @@ function shock(x, y, cls) {
   }
 }
 function drawAnim(n, pid) {
-  const from = document.querySelector('.center .pile'), to = pid === myId ? document.querySelector('.hand') : (document.querySelector(`.opp[data-pid="${pid}"] .backs`) || pidEl(pid, 'sets'));
+  const from = document.querySelector('[data-deck]'), to = pid === myId ? document.querySelector('.t-held') : (document.querySelector(`.t-seat[data-pid="${pid}"] [data-backs]`) || pidEl(pid, 'sets'));
   if (!from || !to) return;
   const [x0, y0] = center(from), r = to.getBoundingClientRect(), x1 = r.left + r.width / 2, y1 = r.top + Math.min(r.height / 2, 70);
   for (let i = 0; i < n; i++) {
@@ -671,7 +707,7 @@ function confirmSheet(title, sub, label, fn) { sheet(title, sub, '', [{ label, p
 
 // ================= v4: big timer, chat, side panels, dramatic effects =================
 let drawer = null, chatDraft = '', lastChatSeen = Number(S.get('dr_chatseen')) || 0, lastChatId = null, lastFx = null, prevSets = {}, clockState = { dl: null, last: null, up: false };
-const SIDE = () => innerWidth >= 1900 ? 'two' : innerWidth >= 1440 ? 'one' : 'none';
+const SIDE = () => innerWidth >= 2200 ? 'two' : innerWidth >= 1700 ? 'one' : 'none';
 const WIDE = () => SIDE() !== 'none';
 let sideTab = S.get('dr_tab') || 'chat';
 const EMOTES = ['😂', '😈', '🔥', '😡', '👀', '💀', '🙏', 'GG'];
@@ -747,8 +783,9 @@ function countdown(n) {
 
 // ---------- effects layer ----------
 function pidEl(id, what) {
-  if (id === myId) return document.querySelector(what === 'bank' ? '[data-mine-bank]' : '[data-mine-sets]') || document.querySelector('.handwrap');
-  return document.querySelector(`.opp[data-pid="${id}"]`);
+  if (id === myId) return document.querySelector(what === 'bank' ? '[data-mine-bank]' : '[data-mine-sets]') || document.querySelector('.t-hand');
+  const seat = document.querySelector(`.t-seat[data-pid="${id}"]`); if (!seat) return null;
+  return (what === 'bank' ? seat.querySelector('.t-cash') : seat.querySelector('[data-sets]')) || seat;
 }
 function center(el) { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 60)]; }
 let wordFree = 0;
@@ -866,7 +903,7 @@ function moreEffects() {
   }
 }
 function bubble(pid, text) {
-  const el = pid === myId ? document.querySelector('.handwrap') : document.querySelector(`.opp[data-pid="${pid}"]`); if (!el) return;
+  const el = pid === myId ? document.querySelector('.t-hand') : document.querySelector(`.t-seat[data-pid="${pid}"] .t-head`); if (!el) return;
   document.querySelectorAll(`.bubble[data-p="${pid}"]`).forEach(x => x.remove());
   const r = el.getBoundingClientRect(), b = Object.assign(document.createElement('div'), { className: 'bubble', textContent: text }); b.dataset.p = pid;
   b.style.left = Math.min(innerWidth - 90, Math.max(90, r.left + r.width / 2)) + 'px'; b.style.top = (pid === myId ? r.top - 10 : r.bottom - 6) + 'px';

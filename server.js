@@ -19,6 +19,35 @@ const server = http.createServer((req, res) => {
 });
 
 const rooms = new Map();
+
+// ---- survive restarts/deploys: every update hands players a sealed (encrypted) snapshot of the room;
+// after a restart, the first player to reconnect hands it back and the game carries on.
+const zlib = require('zlib');
+const SNAP_KEY = crypto.createHash('sha256').update(process.env.SNAP_KEY || 'deal-rush-snapshot-key-v1').digest();
+function seal(room) {
+  const g = room.game, plainGame = g ? JSON.parse(JSON.stringify(g)) : null;
+  const data = { v: 1, code: room.code, host: room.host, settings: room.settings, wins: room.wins, games: room.games, chat: (room.chat || []).slice(-60),
+    paused: room.paused || null, members: room.members.map(({ ws, ...m }) => m), game: plainGame, at: Date.now() };
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', SNAP_KEY, iv);
+  const body = Buffer.concat([c.update(zlib.deflateSync(JSON.stringify(data))), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64');
+}
+function unseal(str) {
+  try {
+    const b = Buffer.from(String(str), 'base64'), d = crypto.createDecipheriv('aes-256-gcm', SNAP_KEY, b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return JSON.parse(zlib.inflateSync(Buffer.concat([d.update(b.subarray(28)), d.final()])));
+  } catch { return null; }
+}
+function restoreRoom(data) {
+  const room = { code: data.code, host: data.host, settings: data.settings || { timer: 40, speed: 'normal' }, wins: data.wins || {}, games: data.games || 0,
+    chat: data.chat || [], paused: data.paused || null, members: data.members.map(m => ({ ...m, ws: null })), timer: null, game: null };
+  if (data.game) { room.game = Object.assign(Object.create(Game.prototype), data.game); }
+  if (room.paused) room.paused.left = room.paused.left || null;
+  rooms.set(room.code, room);
+  if (room.game) room.game.say('🔄 Server updated — game restored', 'big');
+  return room;
+}
 const BOT_NAMES = ['Ava', 'Max', 'Leo', 'Zoe', 'Kit', 'Rex'];
 const id = () => crypto.randomBytes(6).toString('hex');
 function newCode() { let c; do { c = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join(''); } while (rooms.has(c)); return c; }
@@ -36,9 +65,9 @@ function broadcast(room) {
   if (g && g.phase === 'over' && !g.counted && g.winner) { g.counted = true; room.wins = room.wins || {}; room.wins[g.winner] = (room.wins[g.winner] || 0) + 1; room.games = (room.games || 0) + 1; room.paused = null; }
   if (room.paused) { clearTimeout(room.timer); room.timer = null; clearTimeout(room.clock); room.clock = null; room.deadline = null; }
   else armClock(room);
-  const info = roomInfo(room), now = Date.now();
+  const info = roomInfo(room), now = Date.now(), snap = room.game && room.game.phase !== 'over' ? seal(room) : null;
   for (const m of room.members) if (m.ws && m.ws.readyState === 1)
-    m.ws.send(JSON.stringify({ t: 'state', now, room: info, game: room.game ? { ...room.game.view(m.id), deadline: room.deadline || null } : null }));
+    m.ws.send(JSON.stringify({ t: 'state', now, room: info, snap, game: room.game ? { ...room.game.view(m.id), deadline: room.deadline || null } : null }));
   scheduleBots(room);
 }
 function scheduleBots(room) {
@@ -139,6 +168,13 @@ wss.on('connection', ws => {
       if (r.members.length >= 5) return err('Room is full (5 max)', true);
       room = r; me = { id: id(), token: id() + id(), name, ws }; room.members.push(me); joined();
       return broadcast(room);
+    }
+    if (m.t === 'restore') {
+      const data = unseal(m.snap);
+      if (!data || !data.members || !data.members.some(x => x.token && x.token === m.token)) return err('Room not found', true);
+      const r = rooms.get(data.code) || restoreRoom(data), back = r.members.find(x => x.token === m.token);
+      if (!back) return err('Room not found', true);
+      room = r; me = back; me.ws = ws; joined(); return broadcast(room);
     }
     if (m.t === 'leave') {
       const r = rooms.get(String(m.code || '').toUpperCase()), who = r && m.token && r.members.find(x => x.token === m.token);
