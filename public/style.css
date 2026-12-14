@@ -735,3 +735,56 @@ body:has(.pause) .fxword,body:has(.pause) .banner,body:has(.pause) #spot,body:ha
   .table .center .ring{width:86px;height:86px}.table .center .ring.mine{width:100px;height:100px}
   .table .center .ring b{font-size:28px}.table .center .ring.mine b{font-size:38px}
 }
+
+/* ================= v9: unmistakable cash + cards back in the middle ================= */
+.cashpill{display:inline-flex;align-items:center;gap:6px;flex:none;padding:3px 10px 3px 8px;border-radius:10px;
+  background:linear-gradient(180deg,#ffe993,#f7c531 55%,#e9a915);color:#241600;
+  box-shadow:0 3px 0 #8a5d00,0 0 0 2px rgba(0,0,0,.35),0 6px 14px rgba(0,0,0,.35);text-shadow:none;line-height:1}
+.cashpill small{font:900 10px/1 Inter;letter-spacing:.1em;opacity:.75}
+.cashpill b{font-family:'Archivo Black';font-size:24px;letter-spacing:-.01em;color:#241600}
+.cashpill.zero{background:linear-gradient(180deg,#5b6b65,#46544f);color:#dfe9e5;box-shadow:0 3px 0 #2a3430,0 0 0 2px rgba(0,0,0,.35)}
+.cashpill.zero b{color:#e9f2ee}
+.cashpill.big{padding:6px 14px 6px 12px;border-radius:12px}
+.cashpill.big b{font-size:32px}
+.cashpill.big small{font-size:11px}
+.ocash.up .cashpill,.cashpill.big.up{animation:pillup 1s ease}
+.ocash.down .cashpill,.cashpill.big.down{animation:pilldown 1s ease}
+@keyframes pillup{25%{transform:scale(1.25);box-shadow:0 3px 0 #0b6b33,0 0 0 3px #4ade80,0 0 30px #4ade80}}
+@keyframes pilldown{25%{transform:scale(1.25);box-shadow:0 3px 0 #7a1010,0 0 0 3px #ff5a5a,0 0 30px #ff5a5a}}
+.ocash{background:none!important;border:0!important;padding:0!important;gap:8px}
+.ocash>b,.ohead .ocash .lbl{display:none}
+.ocash .bills{gap:4px}
+.bill{font-size:13px!important;padding:5px 7px!important;font-weight:900}
+.bankpile{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.who .cashpill b{font-size:20px}
+@media (max-width:620px){
+  .opp .cashpill{padding:2px 8px 2px 6px}
+  .opp .cashpill b{font-size:21px}
+  .opp .cashpill small{font-size:9px}
+  .opp .ocash{display:inline-flex;margin-left:6px;vertical-align:middle}
+  .cashpill.big b{font-size:28px}
+}
+/* desktop: deck / discard / timer back as a row in the middle of the board */
+@media (min-width:860px){
+  .gwrap .game>.table{display:flex;flex-direction:column;container-type:size;overflow:hidden;padding:8px 16px 8px}
+  .table>.center{flex-direction:row!important;justify-content:center!important;align-items:center;gap:22px!important;padding:6px 0 10px!important;
+    --cw:clamp(66px,min(15cqh,12cqw),112px)!important;flex:none}
+  .table>.center .pile>div:last-child{font-size:12px}
+  .table .center .ring{width:100px!important;height:100px!important}.table .center .ring.mine{width:118px!important;height:118px!important}
+  .table .center .ring b{font-size:32px}.table .center .ring.mine b{font-size:44px}
+  .table .sets{flex-wrap:nowrap}
+}
+@media (min-width:860px){
+  .ohead{padding:2px 0 4px;min-height:38px}
+  .osets.big{margin-top:14px!important}
+  .ohead .cashpill b{font-size:26px}
+  .ohead .cashpill{padding:4px 12px 4px 9px}
+  .ohead .ocash{margin-left:auto;overflow:visible}
+}
+@media (min-width:860px){
+  .table .mine-h:has(+ .bankpile){display:none}
+  .table .bankpile{margin-top:6px}
+  .table .center .ring{width:clamp(78px,20cqh,100px)!important;height:clamp(78px,20cqh,100px)!important}
+  .table .center .ring.mine{width:clamp(86px,23cqh,118px)!important;height:clamp(86px,23cqh,118px)!important}
+  .table>.center{--cw:clamp(58px,min(13cqh,12cqw),112px)!important;padding:2px 0 8px!important}
+}

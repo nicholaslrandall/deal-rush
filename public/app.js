@@ -167,7 +167,7 @@ function fitAll() {
   if (sets) {
     let after = 0, el = sets.nextElementSibling; while (el) { after += el.getBoundingClientRect().height + 8; el = el.nextElementSibling; }
     const H = t.clientHeight - (sets.getBoundingClientRect().top - t.getBoundingClientRect().top) - after - 16;
-    fitBox(sets, H, .52, 160, 60);
+    fitBox(sets, H, .52, 120, 42);
   }
   fitBands();
 }
@@ -253,7 +253,7 @@ function gameHTML() {
   let h = `<div class="gwrap ${mode}">${mode === 'two' ? `<aside class="side">${logPanel()}</aside>` : ''}<div class="game"><div class="opps n${opps.length}">${opps.map(o => `<div class="opp ${V.turn === o.id ? 'active' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="ohead"><div class="oname">${o.bot ? '🤖 ' : ''}${esc(o.name)}</div>
       <div class="ometa"><span class="backs" title="Cards in hand (hidden)">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span>${stars(o.complete.length)}</div>
-      <div class="ocash ${bump(o)}"><span class="lbl">Bank</span><b>${sum(o.bank)}M</b><span class="bills">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="bill m${c.value}">${c.value}M</span>`).join('')}</span></div></div>
+      <div class="ocash ${bump(o)}"><span class="cashpill ${sum(o.bank) ? '' : 'zero'}"><small>BANK</small><b>${sum(o.bank)}M</b></span><span class="bills">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="bill m${c.value}">${c.value}M</span>`).join('')}</span></div></div>
       <div class="osets big" style="--ns:${Math.max(3, ORDER.filter(c => o.sets[c]).length)}">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false, true)).join('') || '<span class="nothing">No properties yet</span>'}</div>
     </div>`).join('')}</div>`;
   h += `<div class="status"><div class="turnpill ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? ` <span class="plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
@@ -269,7 +269,7 @@ function gameHTML() {
     <div class="mine-h"><span>Your properties ${stars(me.complete.length)}</span><b>${me.complete.length}/3 sets</b></div>
     <div class="sets" data-mine-sets style="--ns:${Math.max(4, ORDER.filter(c => me.sets[c]).length)}">${ORDER.filter(c => me.sets[c]).map(c => stackHTML(me, c, canPlay)).join('') || '<span class="nothing">Play property cards to build sets</span>'}</div>
     <div class="mine-h"><span>Your bank</span><b>${sum(me.bank)}M</b></div>
-    <div class="bankpile" data-mine-bank ${on(() => showCards('Your bank', me.bank))}><div class="amt ${bump(me)}">${sum(me.bank)}M</div><div class="bankmini">${me.bank.map(c => `<span>${c.value}M</span>`).join('') || '<span class="nothing" style="background:none">Empty</span>'}</div></div>
+    <div class="bankpile" data-mine-bank ${on(() => showCards('Your bank', me.bank))}><span class="cashpill big ${bump(me)} ${sum(me.bank) ? '' : 'zero'}"><small>YOUR BANK</small><b>${sum(me.bank)}M</b></span><div class="bankmini">${me.bank.map(c => `<span>${c.value}M</span>`).join('') || '<span class="nothing" style="background:none">Empty</span>'}</div></div>
     ${wide ? '' : `<div class="mine-h"><span>Turn log</span><button class="linkbtn" ${on(() => { drawer = 'log'; render(); })}>Full log ›</button></div>
     <div class="tlog" ${on(() => { drawer = 'log'; render(); })}>${logHTML(V.log.slice(-10), true)}</div>`}
   </div>`;
@@ -297,7 +297,7 @@ function gameHTML() {
 function whoPanel(id, label) {
   const o = V.players.find(p => p.id === id); if (!o) return '';
   return `<div class="who"><div class="who-h"><span>${label}</span><b>${o.bot ? '🤖 ' : ''}${esc(o.name)}</b>
-    <span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span>$<b>${sum(o.bank)}M</b></span>
+    <span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span class="cashpill ${sum(o.bank) ? '' : 'zero'}"><small>BANK</small><b>${sum(o.bank)}M</b></span>
     <span class="stars">${[0, 1, 2].map(k => `<i class="${k < o.complete.length ? 'on' : ''}">★</i>`).join('')}</span></div>
     <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
     <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
