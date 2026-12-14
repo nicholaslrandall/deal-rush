@@ -255,3 +255,93 @@
 .nx-me b { font: 800 19px/1.2 Inter; }
 .nx-me a { margin-left: auto; font: 700 13px Inter; color: #e3ff6b; }
 .nx-cta { display: block; margin-top: 8px; font: 700 13px/1.3 Inter; color: #e3ff6b; text-decoration: none; }
+
+/* ---------- rent on every set ---------- */
+.stack .badge { top: auto; right: auto; height: auto; display: flex; align-items: center; gap: 5px; font-size: 11px; padding: 2px 3px 2px 8px; bottom: -10px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
+.stack .badge em { font-style: normal; font-family: 'Archivo Black', Inter, sans-serif; font-size: 12px; line-height: 1; padding: 3px 6px 2px; border-radius: 999px; background: linear-gradient(180deg, #ffe27a, #f5bd2c); color: #241600; }
+.stack .badge.full em { background: #241600; color: #ffe27a; }
+
+/* ---------- full-size card preview ---------- */
+#zoom { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; opacity: 0; transition: opacity .1s; --cw: 200px;
+  filter: drop-shadow(0 18px 40px rgba(0, 0, 0, .6)); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#zoom.on { opacity: 1; }
+#zoom .card { transform: none !important; animation: none !important; }
+#zoom .zx { width: var(--cw); box-sizing: border-box; background: #131a14; border: 2px solid #ffcf3f; border-radius: 12px; padding: 8px 10px; color: #fff; font: 600 13px/1.2 Inter; }
+#zoom .zx small { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; margin-bottom: 4px; }
+#zoom .zr { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+#zoom .zr i { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid #fff; }
+#zoom .zr b { margin-left: auto; font-family: 'Archivo Black', Inter; color: #ffcf3f; font-size: 15px; }
+@media (max-width: 859px) { #zoom { --cw: 180px; } }
+[data-cid] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* ---------- opponents' set chips (phones only) ---------- */
+.t-chips { display: none; }
+.t-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 3px 3px 7px; border-radius: 8px; background: var(--c); color: #fff; font: 800 12px/1 Inter;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .55), 0 2px 4px rgba(0, 0, 0, .35); text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+.t-chip.dark { color: #1a1a1a; text-shadow: none; }
+.t-chip i { font-style: normal; }
+.t-chip b { font-family: 'Archivo Black', Inter; font-size: 12px; padding: 3px 5px 2px; border-radius: 6px; background: rgba(0, 0, 0, .55); color: #ffe27a; text-shadow: none; }
+.t-chip.full { box-shadow: 0 0 0 2px #ffcf3f, 0 0 10px rgba(255, 207, 63, .6); }
+
+@media (max-width: 859px) {
+  .tb { grid-template-rows: auto auto auto minmax(150px, 1fr) auto; }
+  /* every opponent visible at once: no sideways scrolling */
+  .t-seats { display: grid; overflow: visible; scroll-snap-type: none; grid-template-columns: repeat(min(var(--seats), 2), minmax(0, 1fr)); gap: 6px; padding: 4px 8px; }
+  .t-seats.n1 { grid-template-columns: 1fr; }
+  .t-seat { flex: none; padding: 6px 8px; min-width: 0; }
+  .t-seat .t-sets { display: none; }
+  .t-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .t-chips .t-empty { font-size: 11px; opacity: .6; }
+  .t-seat .t-head { gap: 6px; }
+  .t-seat .t-av { width: 26px; height: 26px; font-size: 13px; }
+  .t-seat .t-who { min-width: 0; }
+  .t-seat .t-who b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .t-seat .t-who > span { font-size: 11px; }
+  .t-seat .t-backs { display: none; }
+  .t-seat .t-cash { padding: 3px 8px 4px; }
+  .t-seat .t-cash b { font-size: 18px; }
+  /* my sets wrap to fit instead of scrolling */
+  .t-sets { overflow: visible; flex-wrap: wrap; row-gap: 14px; }
+  .t-mysets .t-sets { justify-content: center; }
+}
+@media (max-width: 859px) {
+  .t-seat .t-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  .t-seat .t-cash { padding: 3px 7px 4px; border-radius: 9px; min-width: 0; }
+  .t-seat .t-cash .lbl { font-size: 7.5px; letter-spacing: .08em; }
+  .t-seat .t-cash b { font-size: 17px; }
+}
+@media (max-width: 859px) {
+  /* bank plaque and the properties label share one row so my sets get the height */
+  .t-mine { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 10px; row-gap: 0; padding: 4px 10px; }
+  .t-mysets { display: contents; }
+  .t-mybank { grid-column: 1; grid-row: 1; }
+  .t-mybank .t-bills { display: none; }
+  .t-mine .t-cash.big { padding: 4px 10px 5px; border-radius: 11px; }
+  .t-mine .t-cash.big b { font-size: 22px; }
+  .t-mysets .t-label { grid-column: 2; grid-row: 1; align-self: center; margin: 0; }
+  .t-mysets .t-sets { grid-column: 1 / -1; grid-row: 2; margin-top: 8px; padding-bottom: 12px; }
+  .t-piles { --cw: 58px; }
+  .tb .ring.t-clock { width: 62px; height: 62px; margin-bottom: 12px; }
+  .tb .ring.t-clock b { font-size: 22px; }
+  .t-held { --cw: 86px; }
+  .t-sets.mine .stack .badge { font-size: 9px; gap: 3px; padding: 1px 2px 1px 5px; }
+  .t-sets.mine .stack .badge em { font-size: 10px; padding: 2px 4px 1px; }
+}
+@media (max-width: 859px) {
+  /* status note sits beside the piles, not under them */
+  .t-mid { flex-direction: row; align-items: center; gap: 10px; padding: 2px 10px; }
+  .t-piles { gap: 10px; flex: none; }
+  .t-midinfo { flex-direction: column; width: auto; flex: 1; min-width: 0; }
+  .t-note { font-size: 12.5px; padding: 7px 9px; line-height: 1.25; }
+  .t-seat { padding: 5px 7px; }
+  .t-chips { gap: 3px; margin-top: 5px; }
+  .t-chip { font-size: 11px; padding: 2px 2px 2px 5px; gap: 3px; }
+  .t-chip b { font-size: 11px; padding: 2px 4px 1px; }
+}
+.t-sets { row-gap: 16px; }
+.t-seat.chips .t-sets { display: none; }
+.t-seat.chips .t-chips { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; margin-top: 10px; }
+@media (min-width: 860px) {
+  .t-seat.chips .t-chip { font-size: 13px; padding: 4px 4px 4px 9px; gap: 6px; }
+  .t-seat.chips .t-chip b { font-size: 13px; padding: 3px 6px 2px; }
+}

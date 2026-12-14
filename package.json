@@ -4,7 +4,8 @@
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node test/sim.js && node test/difficulty.test.js && node test/tutorial.test.js && node test/levels.test.js && node test/nexus.test.js"
   },
   "dependencies": {
     "ws": "^8.18.0"

@@ -1,7 +1,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { Game } = require('./game');
-const { botMove, choosePay } = require('./bot');
+const { botMove, choosePay, LEVELS } = require('./bot');
 
 const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
@@ -9,6 +9,10 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 const server = http.createServer((req, res) => {
   let f = decodeURIComponent(req.url.split('?')[0]); if (f === '/') f = '/index.html';
+  if (f === '/engine.js') { // the rules engine, for the offline "Learn to play" tutorial
+    res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' });
+    return res.end(`window.DR_ENGINE=(function(module){${ENGINE_SRC}\nreturn module.exports})({exports:{}});`);
+  }
   const fp = path.join(PUB, path.normalize(f));
   if (!fp.startsWith(PUB)) { res.writeHead(403); return res.end(); }
   fs.readFile(fp, (err, data) => {
@@ -18,6 +22,7 @@ const server = http.createServer((req, res) => {
   });
 });
 
+const ENGINE_SRC = fs.readFileSync(path.join(__dirname, 'game.js'), 'utf8');
 const rooms = new Map();
 
 // ---- survive restarts/deploys: every update hands players a sealed (encrypted) snapshot of the room;
@@ -78,15 +83,16 @@ function restoreRoom(data) {
 const BOT_NAMES = ['Ava', 'Max', 'Leo', 'Zoe', 'Kit', 'Rex'];
 const id = () => crypto.randomBytes(6).toString('hex');
 function newCode() { let c; do { c = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join(''); } while (rooms.has(c)); return c; }
-function addBot(room) {
+const level = d => LEVELS.includes(d) ? d : null;
+function addBot(room, diff) {
   const used = new Set(room.members.map(m => m.name));
   const name = 'Bot ' + (BOT_NAMES.find(n => !used.has('Bot ' + n)) || room.members.length);
-  room.members.push({ id: id(), name, bot: true });
+  room.members.push({ id: id(), name, bot: true, diff: level(diff) || room.settings.diff || 'normal' });
 }
 const SPEED = process.env.TEST_FAST_BOTS ? { relaxed: 5, normal: 5, fast: 5 } : { relaxed: 2600, normal: 1800, fast: 1000 }; // TEST_FAST_BOTS: for test/nexus.test.js
 const online = m => !!(m.ws && m.ws.readyState === 1);
 function hostOffline(room) { const h = room.members.find(m => m.id === room.host); return !h || !online(h); }
-function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, wins: room.wins || {}, games: room.games || 0, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
+function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, wins: room.wins || {}, games: room.games || 0, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, diff: m.bot && !m.auto ? m.diff || 'normal' : undefined, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
 function broadcast(room) {
   const g = room.game;
   if (g && g.phase === 'over' && !g.counted && g.winner) { g.counted = true; room.wins = room.wins || {}; room.wins[g.winner] = (room.wins[g.winner] || 0) + 1; room.games = (room.games || 0) + 1; room.paused = null; reportResult(room, g); }
@@ -105,7 +111,7 @@ function scheduleBots(room) {
     room.timer = null;
     if (room.game !== g || g.phase === 'over') return;
     try {
-      const m = botMove(g, who.id), before = g.lastPlay && g.lastPlay.seq;
+      const m = botMove(g, who.id, who.auto ? 'normal' : who.diff || 'normal'), before = g.lastPlay && g.lastPlay.seq;
       let err = g.act(who.id, m);
       botTalk(room, g, who, before);
       if (err) {
@@ -180,7 +186,7 @@ wss.on('connection', ws => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     const card = cleanCard(m.card), nx = cleanNx(m.nx), name = card ? card.name : cleanName(m.name);
     if (m.t === 'create') {
-      room = { code: newCode(), members: [], game: null, timer: null, settings: { timer: 40, speed: 'normal' } };
+      room = { code: newCode(), members: [], game: null, timer: null, settings: { timer: 40, speed: 'normal', diff: level(m.diff) || 'normal' } };
       me = { id: id(), token: id() + id(), name, ws, nx, card }; room.host = me.id; room.members.push(me);
       for (let i = 0; i < Math.min(4, Math.max(0, m.bots | 0)); i++) addBot(room);
       rooms.set(room.code, room); joined();
@@ -213,6 +219,7 @@ wss.on('connection', ws => {
     const host = room.host === me.id || (hostOffline(room) && !me.bot), lobby = !room.game;
     if (host && room.host !== me.id && hostOffline(room)) room.host = me.id; // host left: next player takes over
     if (m.t === 'addBot' && host && lobby && room.members.length < 5) { addBot(room); return broadcast(room); }
+    if (m.t === 'botDiff' && host && lobby && level(m.diff)) { const b = room.members.find(x => x.id === m.id && x.bot); if (b) b.diff = m.diff; return broadcast(room); }
     if (m.t === 'removeBot' && host && lobby) { const i = room.members.map(x => x.bot).lastIndexOf(true); if (i >= 0) room.members.splice(i, 1); return broadcast(room); }
     if (m.t === 'kick' && host && lobby) { room.members = room.members.filter(x => x.id !== m.id || x.id === me.id); return broadcast(room); }
     if (m.t === 'start' && host && lobby) { if (room.members.length < 2) return err('Need at least 2 players'); startGame(room); return broadcast(room); }
@@ -220,6 +227,7 @@ wss.on('connection', ws => {
     if (m.t === 'settings' && host) {
       if ([0, 20, 30, 40, 60, 90].includes(m.timer)) room.settings.timer = m.timer;
       if (SPEED[m.speed]) room.settings.speed = m.speed;
+      if (level(m.diff) && !room.game) { room.settings.diff = m.diff; for (const x of room.members) if (x.bot && !x.auto) x.diff = m.diff; }
       room.clockKey = null; return broadcast(room);
     }
     if (m.t === 'lobby' && host && room.game) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.paused = null; room.game = null;

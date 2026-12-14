@@ -33,11 +33,20 @@ const roomParam = (new URLSearchParams(location.search).get('room') || '').toUpp
 // ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
 const NXQ = new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.vercel.app';
 let startMode = ['bots', 'create'].includes(NXQ.get('mode')) ? NXQ.get('mode') : null, nxCard = S.get('dr_card');
+const LEARN = NXQ.get('mode') === 'learn' && !roomParam; // offline "Learn to play" tutorial
+const LEVELS = [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], levelName = d => (LEVELS.find(x => x[0] === d) || [, 'Normal'])[1];
+let botDiff = LEVELS.some(x => x[0] === S.get('dr_diff')) ? S.get('dr_diff') : 'normal';
 (() => {
-  const t = NXQ.get('nx'), hub = NXQ.get('nxhub'), nm = NXQ.get('nxname');
+  const t = NXQ.get('nx'), hub = NXQ.get('nxhub'), nm = NXQ.get('nxname'), d = NXQ.get('diff');
+  if (hub && /^https?:\/\/[^/]+$/.test(hub)) S.set('dr_hub', hub);
+  if (d && LEVELS.some(x => x[0] === d)) { botDiff = d; S.set('dr_diff', d); }
   if (t && hub && /^https?:\/\/[^/]+$/.test(hub)) { S.set('dr_nx', { t, hub }); if (nm) S.set('dr_name', nm.slice(0, 16)); }
   if (t || startMode) history.replaceState(null, '', location.pathname + (roomParam ? '?room=' + roomParam : ''));
 })();
+// back to the hub: the nxhub we were sent from, else the public hub
+const hubUrl = () => ((S.get('dr_nx') || {}).hub || S.get('dr_hub') || NEXUS_HUB) + '/';
+const hubBtn = () => `<a class="nx-home" href="${esc(hubUrl())}">🏠 Nexus</a>`;
+const diffTag = id => { const m = lobby && lobby.members.find(x => x.id === id); return m && m.bot && m.diff ? `<span class="dtag ${m.diff}">${levelName(m.diff)}</span>` : ''; };
 async function loadCard() {
   const nx = S.get('dr_nx'); if (!nx) return;
   try {
@@ -73,13 +82,14 @@ function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + wsHost + '/ws');
   ws.onopen = () => {
     const s = S.get('dr_session');
-    if (startMode) { const mode = startMode; startMode = null; dropSaved(); return send({ t: 'create', name: S.get('dr_name') || 'Player', bots: mode === 'bots' ? botCount : 0, start: mode === 'bots' }); }
+    if (startMode) { const mode = startMode; startMode = null; dropSaved(); return send({ t: 'create', name: S.get('dr_name') || 'Player', bots: mode === 'bots' ? botCount : 0, diff: botDiff, start: mode === 'bots' }); }
     if (s && roomParam === s.code) send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' });
   };
   ws.onmessage = e => handle(JSON.parse(e.data));
   ws.onclose = () => setTimeout(connect, 1200);
 }
 function send(m) {
+  if (LEARN) return tutSend(m);
   if ((m.t === 'create' || m.t === 'join') && S.get('dr_nx')) { m.nx = S.get('dr_nx').t; if (nxCard) m.card = { name: nxCard.name, level: nxCard.level, avatar: nxCard.avatar }; }
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Reconnecting…');
 }
@@ -113,7 +123,7 @@ function rentTable(color, compact) {
   return `<div class="rents" style="--b:${k.hex}">${k.rent.map((r, i) => `<div class="rr ${i === k.rent.length - 1 ? 'full' : ''}"><span class="n">${compact ? `<i></i>×${i + 1}` : '<i></i>'.repeat(i + 1)}</span><span class="dl"></span><b class="${k.dark ? 'dark' : ''}">${r}M</b></div>`).join('')}</div>`;
 }
 function cardHTML(c, cls = '', attrs = '') {
-  if (c.id) { if (!firstPaint && !seen.has(c.id) && !/sel/.test(cls)) cls += ' fresh'; seenNext.add(c.id); }
+  if (c.id) { if (!firstPaint && !seen.has(c.id) && !/sel/.test(cls)) cls += ' fresh'; seenNext.add(c.id); CARDS.set(c.id, c); if (!/data-cid/.test(attrs)) attrs += ` data-cid="${esc(c.id)}"`; }
   const v = c.value ? `<div class="cv">${c.value}M</div>` : '';
   if (c.type === 'money')
     return `<div class="card money m${c.value} ${cls}" ${attrs}><div class="inner"><div class="cv">${c.value}M</div><div class="mcirc"><b>${c.value}</b><small>M</small></div><div class="cv br">${c.value}M</div></div></div>`;
@@ -135,6 +145,7 @@ function cardHTML(c, cls = '', attrs = '') {
   return `<div class="card action ${cls}" ${attrs} style="--a:${k.a};--a2:${k.a2}"><div class="inner">${v}<div class="actlbl">ACTION</div><div class="circ"><b>${esc(c.name)}</b><small>${c.value}M</small></div><div class="desc">${k.d}</div></div></div>`;
 }
 function fitName(n) { const w = Math.max(...n.split(/\s+/).map(x => x.length)); return Math.min(.86, 5.6 / Math.max(w, 1)).toFixed(3); }
+const CARDS = new Map(); // every card drawn on screen, by id, for the zoom preview
 const backHTML = () => `<div class="card back"><div class="inner"><b>DEAL<br>RUSH</b></div></div>`;
 function oppSet(o, color) {
   const g = o.sets[color], k = COLORS[color], full = o.complete.includes(color);
@@ -142,7 +153,8 @@ function oppSet(o, color) {
     const fresh = seen.has(c.id) || firstPaint ? '' : 'fresh'; seenNext.add(c.id);
     const bg = c.type === 'wild' && c.any ? 'conic-gradient(from 90deg,#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : c.type === 'wild' ? `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)` : k.hex;
     const name = c.type === 'wild' ? (c.any ? 'Wild · any' : 'Wild') : c.name;
-    return `<div class="ocard ${fresh} ${k.dark && c.type !== 'wild' ? 'dark' : ''}" style="--bg:${bg}">${c.value ? `<b>${c.value}</b>` : ''}<span>${esc(name)}</span></div>`;
+    CARDS.set(c.id, c);
+    return `<div data-cid="${esc(c.id)}" class="ocard ${fresh} ${k.dark && c.type !== 'wild' ? 'dark' : ''}" style="--bg:${bg}">${c.value ? `<b>${c.value}</b>` : ''}<span>${esc(name)}</span></div>`;
   };
   const bld = (g.house ? `<div class="ocard bld">🏠 House <b>${g.house.value}</b></div>` : '') + (g.hotel ? `<div class="ocard bld">🏨 Hotel <b>${g.hotel.value}</b></div>` : '');
   return `<div class="oset ${full ? 'full' : ''}" style="--c:${k.hex}">${g.cards.map(card).join('')}${bld}<div class="ofoot">${full ? '★ ' : ''}${k.label} ${Math.min(g.cards.length, k.size)}/${k.size}</div></div>`;
@@ -150,7 +162,7 @@ function oppSet(o, color) {
 function miniSet(o, color) {
   const g = o.sets[color], k = COLORS[color], full = o.complete.includes(color);
   const cards = g.cards.map(c => { const bg = c.type === 'wild' && !c.any ? `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)` : c.any ? 'conic-gradient(#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : k.hex;
-    return `<i class="${seen.has(c.id) || firstPaint ? '' : 'fresh'}" style="--bg:${bg}" title="${esc(cname(c))}">${c.value || ''}</i>`; });
+    CARDS.set(c.id, c); return `<i data-cid="${esc(c.id)}" class="${seen.has(c.id) || firstPaint ? '' : 'fresh'}" style="--bg:${bg}" title="${esc(cname(c))}">${c.value || ''}</i>`; });
   g.cards.forEach(c => seenNext.add(c.id));
   return `<div class="ms ${full ? 'full' : ''}" title="${k.label}">${cards.join('')}${g.house ? '<em>🏠</em>' : ''}${g.hotel ? '<em>🏨</em>' : ''}<span>${Math.min(g.cards.length, k.size)}/${k.size}</span></div>`;
 }
@@ -162,7 +174,13 @@ function stackHTML(p, color, clickable, opp) {
   return `<div class="stack ${full ? 'full' : ''} ${opp ? 'o' : ''}" style="height:${h};--k1:${Math.max(1, items.length - 1)}">${items.map((c, i) => {
     const cl = clickable && c.type === 'wild' && !c.any ? on(() => moveWild(c, color)) : clickable && c.type === 'wild' ? on(() => moveWild(c, color)) : '';
     return cardHTML(c, '', `style="top:calc(${step}*${i});z-index:${i}" ${cl}`);
-  }).join('')}<span class="badge ${full ? 'full' : ''}">${full ? '★ ' : ''}${Math.min(g.cards.length, k.size)}/${k.size}</span></div>`;
+  }).join('')}<span class="badge ${full ? 'full' : ''}">${full ? '★ ' : ''}${Math.min(g.cards.length, k.size)}/${k.size}<em>${rentOf(p, color)}M</em></span></div>`;
+}
+// phone seats: one compact chip per set (color, count, rent) instead of tiny card stacks
+function chipSet(p, color) {
+  const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
+  g.cards.forEach(c => { seenNext.add(c.id); CARDS.set(c.id, c); });
+  return `<span class="t-chip ${full ? 'full' : ''} ${k.dark ? 'dark' : ''}" style="--c:${k.hex}" ${g.cards[0] ? `data-cid="${esc(g.cards[0].id)}"` : ''}><i>${full ? '★' : ''}${Math.min(g.cards.length, k.size)}/${k.size}</i>${g.house ? '🏠' : ''}${g.hotel ? '🏨' : ''}<b>${rentOf(p, color)}M</b></span>`;
 }
 
 // ---------- screens ----------
@@ -172,13 +190,14 @@ function render() {
   seenNext = new Set(seen);
   const ae = document.activeElement, keep = ae && ae.id === 'chatin' ? ae.selectionStart : null;
   const pk = V && V.pending ? V.pending.uid + '-' + V.pending.idx + '-' + V.pending.stage : '', saved = saveScroll();
-  app.innerHTML = !lobby ? homeHTML() : !V ? lobbyHTML() : gameHTML();
+  app.innerHTML = !lobby ? (LEARN ? '<div class="home"><div class="logo">DEAL<span>RUSH</span></div><div class="tag">Setting up the table…</div></div>' : homeHTML()) : !V ? lobbyHTML() : gameHTML();
   seen = seenNext; firstPaint = !V;
   cur = 'd';
   if (V) effects();
   const ci = document.getElementById('chatin'); if (ci && keep !== null) { ci.focus(); try { ci.setSelectionRange(keep, keep); } catch { } }
   restoreScroll(saved, pk);
   fitAll();
+  if (LEARN) tutPaint();
 }
 // pick the biggest card size that fits each player's area with no scrolling (tries 1–3 rows of sets)
 function fitBox(box, H, step, max, min) {
@@ -188,24 +207,27 @@ function fitBox(box, H, step, max, min) {
   for (let r = 1; r <= 3; r++) {
     const cols = Math.ceil(n / r); if (r > 1 && cols === Math.ceil(n / (r - 1))) continue;
     let units = 0; for (let i = 0; i < n; i += cols) units += 1.45 + step * (Math.max(...ks.slice(i, i + cols)) - 1);
-    const mw = Math.min((W - gap * (cols - 1)) / cols, (H - gap * (r - 1)) / units, max);
+    const mw = Math.min((W - gap * (cols - 1)) / cols, (H - 16 * (r - 1)) / units, max);
     if (mw > best.mw + 2) best = { mw, r };
   }
   const mw = Math.max(min, Math.floor(best.mw));
   box.style.setProperty('--mw', mw + 'px'); box.classList.toggle('tiny', mw < 100);
   box.style.flexWrap = best.r > 1 ? 'wrap' : 'nowrap';
+  return best.mw;
 }
 function fitAll() {
   if (!V) return;
   const small = innerWidth < 860;
   document.querySelectorAll('.t-sets.fit').forEach(b => {
     const mine = b.classList.contains('mine');
-    if (small) { // phones: one swipeable row, cards as tall as the space allows
-      const st = mine ? .31 : .27, tallest = Math.max(1, ...[...b.querySelectorAll('.stack')].map(x => x.querySelectorAll('.card').length));
-      b.style.setProperty('--mw', Math.round(Math.max(44, Math.min(mine ? 96 : 84, (b.clientHeight - 16) / (1.45 + st * (tallest - 1))))) + 'px');
+    if (small && !mine) return; // phones show set chips for opponents
+    const seat = !mine && b.closest('.t-seat');
+    if (seat) { // too little room for readable cards: show set chips instead
+      seat.classList.remove('chips');
+      if ((fitBox(b, b.clientHeight - 12, .27, 112, 40) || 99) < 46) seat.classList.add('chips');
       return;
     }
-    fitBox(b, b.clientHeight, mine ? .31 : .27, mine ? 120 : 112, small ? 50 : 40);
+    fitBox(b, b.clientHeight - 12, mine ? .31 : .27, mine ? (small ? 96 : 120) : 112, small ? 30 : 40);
   });
   fitBands();
 }
@@ -242,21 +264,26 @@ function homeHTML() {
        <a href="${esc((S.get('dr_nx') || {}).hub || NEXUS_HUB)}/profile">Edit hero</a></div>`
     : `<input id="name" class="txt" maxlength="16" placeholder="Your name" value="${esc(S.get('dr_name') || '')}" autocomplete="off">
        <a class="nx-cta" href="${NEXUS_HUB}/">✦ Sign in on Nick's Nexus to play as your hero and earn XP</a>`;
-  if (roomParam) return `<div class="home"><div class="logo">DEAL<span>RUSH</span></div>
+  if (roomParam) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
     <div class="panel"><h3>Join room ${esc(roomParam)}</h3>${nameInput}
     <button class="btn primary" ${on(() => send({ t: 'join', code: roomParam, name: getName() }))}>Join game</button>
     <button class="btn" ${on(() => { history.replaceState(null, '', location.pathname); location.reload(); })}>Back</button></div></div>`;
-  return `<div class="home">
+  return `<div class="home">${hubBtn()}
     <div class="logo">DEAL<span>RUSH</span></div>
     <div class="tag">The fast property card game</div>
+    <button class="btn learn" ${on(() => { location.href = location.pathname + '?mode=learn'; })}>🎓 Learn to play <small>2-minute guided game</small></button>
     ${S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
       <div class="row2"><button class="btn primary" ${on(() => { location.href = location.pathname + '?room=' + S.get('dr_session').code; })}>Rejoin</button>
       <button class="btn" ${on(() => { dropSaved(); render(); toast('Left that game'); })}>Leave that game</button></div></div>` : ''}
     <div class="fan">${fan.map((c, i) => cardHTML(c, '', `style="transform:rotate(${(i - 2) * 9}deg) translateY(${Math.abs(i - 2) * 8}px)"`)).join('')}</div>
     <div class="panel"><h3>${nxCard ? "You" : "Your name"}</h3>${nameInput}</div>
     <div class="panel"><h3>Play vs bots</h3>
-      <div class="chips">${[1, 2, 3, 4].map(n => `<button class="chipbtn ${n === botCount ? 'on' : ''}" ${on(() => { botCount = n; S.set('dr_bots', n); const nm = $('#name').value; render(); $('#name').value = nm; })}>${n}</button>`).join('')}</div>
-      <button class="btn primary" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: botCount, start: true }); })}>Play now</button></div>
+      <div class="sublbl">How many bots</div>
+      <div class="chips">${[1, 2, 3, 4].map(n => `<button class="chipbtn ${n === botCount ? 'on' : ''}" ${on(() => { botCount = n; S.set('dr_bots', n); keepName(render); })}>${n}</button>`).join('')}</div>
+      <div class="sublbl">Bot level</div>
+      <div class="chips">${LEVELS.map(([d, t]) => `<button class="chipbtn lvl ${d === botDiff ? 'on' : ''}" ${on(() => { botDiff = d; S.set('dr_diff', d); keepName(render); })}>${t}</button>`).join('')}</div>
+      <div class="hint">${{ easy: 'Easy bots play loose and never say Nope!', normal: 'Normal bots play a solid game.', hard: 'Hard bots watch your sets, save Nope! for big moments and go after the leader.' }[botDiff]}</div>
+      <button class="btn primary" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: botCount, diff: botDiff, start: true }); })}>Play now</button></div>
     <div class="panel"><h3>Play with friends</h3>
       <button class="btn red" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: 0 }); })}>Create a room</button>
       <div class="row"><input id="code" class="txt" maxlength="4" placeholder="CODE" style="text-transform:uppercase;text-align:center;letter-spacing:.2em">
@@ -265,16 +292,17 @@ function homeHTML() {
     <button class="btn" style="background:none;color:var(--muted)" ${on(showRules)}>How to play</button>
   </div>`;
 }
+function keepName(fn) { const el = $('#name'), nm = el && el.value; fn(); const el2 = $('#name'); if (el2 && nm != null) el2.value = nm; }
 function lobbyHTML() {
   const host = isHost(), url = location.origin + location.pathname + '?room=' + lobby.code;
   const nb = lobby.members.filter(m => m.bot).length;
-  return `<div class="home"><div class="logo" style="font-size:34px">DEAL<span style="font-size:40px">RUSH</span></div>
+  return `<div class="home">${hubBtn()}<div class="logo" style="font-size:34px">DEAL<span style="font-size:40px">RUSH</span></div>
     <div class="panel"><h3>Room code</h3><div class="code">${lobby.code}</div>
       <button class="btn primary" ${on(() => shareLink(url))}>Share invite link</button>
       <div class="hint">${esc(url)}</div></div>
     ${settingsHTML(host)}
     <div class="panel"><h3>Players (${lobby.members.length}/5)</h3>
-      ${lobby.members.map(m => `<div class="member"><span class="dot ${m.online ? '' : 'off'}"></span>${m.card ? `<span class="nx-mini">${face(m.id, '')}</span>` : ''}${m.bot ? '🤖 ' : ''}${esc(m.name)} ${lvTag(m.id)}${m.id === lobby.host ? ' 👑' : ''}<span class="you">${m.id === myId ? 'you' : host && !m.bot ? `<button class="btn small" ${on(() => send({ t: 'kick', id: m.id }))}>Remove</button>` : ''}</span></div>`).join('')}
+      ${lobby.members.map(m => `<div class="member"><span class="dot ${m.online ? '' : 'off'}"></span>${m.card ? `<span class="nx-mini">${face(m.id, '')}</span>` : ''}${m.bot ? '🤖 ' : ''}${esc(m.name)} ${lvTag(m.id)}${m.bot && m.diff ? (host ? `<button class="dtag ${m.diff}" title="Tap to change level" ${on(() => send({ t: 'botDiff', id: m.id, diff: LEVELS[(LEVELS.findIndex(x => x[0] === m.diff) + 1) % 3][0] }))}>${levelName(m.diff)} ▾</button>` : diffTag(m.id)) : ''}${m.id === lobby.host ? ' 👑' : ''}<span class="you">${m.id === myId ? 'you' : host && !m.bot ? `<button class="btn small" ${on(() => send({ t: 'kick', id: m.id }))}>Remove</button>` : ''}</span></div>`).join('')}
       ${host ? `<div class="row"><button class="btn small" ${lobby.members.length >= 5 ? 'disabled' : ''} ${on(() => send({ t: 'addBot' }))}>+ Add bot</button><button class="btn small" ${nb ? '' : 'disabled'} ${on(() => send({ t: 'removeBot' }))}>− Remove bot</button></div>
       <button class="btn primary" ${lobby.members.length < 2 ? 'disabled' : ''} ${on(() => send({ t: 'start' }))}>Start game</button>` : `<div class="hint">Waiting for the host to start…</div>`}
     </div>
@@ -310,7 +338,7 @@ function gameHTML() {
     <div class="t-icons">
       ${wide ? '' : `<button class="t-ic chat" aria-label="Chat" ${on(() => { drawer = 'chat'; render(); })}>💬<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></button>`}
       <button class="t-ic hide-s" aria-label="Turn log" ${on(() => { drawer = 'log'; render(); })} ${wide ? 'style="display:none"' : ''}>📜</button>
-      ${V.winner ? '' : `<button class="t-ic hide-s" aria-label="Pause" title="Pause (P)" ${on(() => send({ t: lobby.paused ? 'resume' : 'pause' }))}>${lobby.paused ? '▶' : '⏸'}</button>`}
+      ${V.winner || LEARN ? '' : `<button class="t-ic hide-s" aria-label="Pause" title="Pause (P)" ${on(() => send({ t: lobby.paused ? 'resume' : 'pause' }))}>${lobby.paused ? '▶' : '⏸'}</button>`}
       <button class="t-ic hide-s" aria-label="Sound" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
       <button class="t-ic" aria-label="Menu" ${on(showMenu)}>☰</button>
     </div>
@@ -320,10 +348,11 @@ function gameHTML() {
   h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="t-head">
         <div class="t-av">${face(o.id, o.bot ? '🤖' : esc(o.name[0].toUpperCase()))}</div>
-        <div class="t-who"><b>${esc(o.name)} ${lvTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount} in hand</span></div>
+        <div class="t-who"><b>${esc(o.name)} ${lvTag(o.id)}${diffTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount} in hand</span></div>
         ${bills(o)}${plaque(o)}
       </div>
       <div class="t-sets fit" data-sets>${setsOf(o) || '<div class="t-empty">No properties yet</div>'}</div>
+      <div class="t-chips">${ORDER.filter(c => o.sets[c]).map(c => chipSet(o, c)).join('') || '<span class="t-empty">No properties yet</span>'}</div>
     </div>`).join('')}</section>`;
 
   // ---- middle of the table ----
@@ -372,7 +401,7 @@ function gameHTML() {
 
 function whoPanel(id, label) {
   const o = V.players.find(p => p.id === id); if (!o) return '';
-  return `<div class="who"><div class="who-h"><span>${label}</span><b>${o.bot ? '🤖 ' : ''}${esc(o.name)} ${lvTag(o.id)}</b>
+  return `<div class="who"><div class="who-h"><span>${label}</span><b>${o.bot ? '🤖 ' : ''}${esc(o.name)} ${lvTag(o.id)}${diffTag(o.id)}</b>
     <span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span class="cashpill ${sum(o.bank) ? '' : 'zero'}"><small>BANK</small><b>${sum(o.bank)}M</b></span>
     <span class="stars">${[0, 1, 2].map(k => `<i class="${k < o.complete.length ? 'on' : ''}">★</i>`).join('')}</span></div>
     <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
@@ -395,12 +424,13 @@ function pauseHTML() {
 function promptHTML(me) {
   if (lobby.paused && !V.winner) return pauseHTML();
   const pd = V.pending;
+  if (V.winner && LEARN) return tutWinHTML();
   if (V.winner) {
     const host = isHost(), w = V.winner === myId;
     return `<div class="prompt"><div class="sheet winner"><div class="trophy">${w ? '🏆' : '🎲'}</div><h2>${w ? 'You win!' : esc(nameOf(V.winner)) + ' wins!'}</h2>
       <div class="sub">Three complete property sets.</div>${scoreHTML()}<div class="opts">
       ${host ? `<button class="opt primary" ${on(() => send({ t: 'rematch' }))}>Play again</button><button class="opt" ${on(() => send({ t: 'lobby' }))}>Back to lobby</button>` : '<div class="hint">Waiting for the host…</div>'}
-      <button class="opt" ${on(leave)}>Leave</button></div></div></div>`;
+      <button class="opt" ${on(leave)}>Leave</button><a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a></div></div></div>`;
   }
   if (!pd) return '';
   const actor = nameOf(pd.actor), target = pd.targets[pd.idx];
@@ -545,7 +575,7 @@ function moveWild(c, from) {
 }
 
 render();
-Promise.race([loadCard(), new Promise(r => setTimeout(r, 2500))]).finally(connect);
+if (LEARN) { document.body.classList.add('learn'); tutBoot(); } else Promise.race([loadCard(), new Promise(r => setTimeout(r, 2500))]).finally(connect);
 
 function effects() {
   moreEffects();
@@ -711,13 +741,15 @@ function logHTML(entries, compact) {
   return out || '<div class="le">Nothing yet.</div>';
 }
 function settingsHTML(host) {
-  const st = lobby.settings || { timer: 40, speed: 'normal' };
+  const st = { timer: 40, speed: 'normal', diff: 'normal', ...(lobby.settings || {}) };
   const row = (label, key, opts) => `<div class="setrow"><span>${label}</span><div class="seg">${opts.map(([v, t]) => `<button class="${st[key] === v ? 'on' : ''}" ${host ? on(() => send({ t: 'settings', [key]: v })) : 'disabled'}>${t}</button>`).join('')}</div></div>`;
   return `<div class="panel"><h3>Game settings${host ? '' : ' (host)'}</h3>
     ${row('Turn timer', 'timer', [[0, 'Off'], [30, '30s'], [40, '40s'], [60, '60s'], [90, '90s']])}
-    ${row('Bot speed', 'speed', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['fast', 'Fast']])}</div>`;
+    ${row('Bot speed', 'speed', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['fast', 'Fast']])}
+    ${V ? '' : row('Bot level', 'diff', LEVELS)}</div>`;
 }
 function showMenu() {
+  if (LEARN) return tutMenu();
   const host = isHost();
   openModal(() => `<h2>Menu</h2><div class="sub">Room ${esc(lobby.code)} · Turn ${V.turnNo || 1}</div>
     ${settingsHTML(host).replace('class="panel"', 'class="panel flat"')}
@@ -729,6 +761,7 @@ function showMenu() {
       <button class="opt" ${on(() => { closeModal(); showRules(); })}>❓ How to play</button>
       <button class="opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); closeModal(); render(); })}>${SFX.muted ? '🔊 Turn sound on' : '🔇 Mute sound'}</button>
       <button class="opt" ${on(() => { closeModal(); shareLink(location.origin + location.pathname + '?room=' + lobby.code); })}>🔗 Share room link</button>
+      <a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a>
       ${host ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Restart the game?', 'Everyone gets a fresh deal. The current game is lost.', 'Restart game', () => send({ t: 'rematch' })); })}>🔄 Restart game</button>
       <button class="opt" ${on(() => { closeModal(); confirmSheet('Back to lobby?', 'Ends this game so you can change players or bots.', 'Back to lobby', () => send({ t: 'lobby' })); })}>🏠 Back to lobby</button>` : ''}
       ${host && lobby.games ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Reset the scoreboard?', 'Win counts go back to zero.', 'Reset scores', () => send({ t: 'resetScores' })); })}>🧹 Reset scoreboard</button>` : ''}
@@ -958,3 +991,194 @@ document.addEventListener('keydown', e => {
   else if (k === 'm') { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); toast(SFX.muted ? 'Sound off' : 'Sound on'); }
   else if (k === 'c') { e.preventDefault(); if (!WIDE()) { drawer = 'chat'; render(); } else if (SIDE() === 'one') { sideTab = 'chat'; render(); } const ci = document.getElementById('chatin'); if (ci) ci.focus(); }
 });
+
+// ================= Learn to play: a scripted local game vs Ava, on the real rules engine (no server) =================
+var TUT = { g: null, i: 0, max: 0, timer: null, lastTarget: null, ring: null, coach: null };
+function loadScript(src) { return new Promise((ok, no) => { const el = Object.assign(document.createElement('script'), { src, onload: ok, onerror: no }); document.head.appendChild(el); }); }
+async function tutBoot() {
+  try { await loadScript('engine.js'); await loadScript('tutorial.js'); }
+  catch { toast("Couldn't load the tutorial. Check your connection."); return; }
+  tutReset();
+}
+function tutReset() {
+  clearTimeout(TUT.timer); TUT.timer = null;
+  const name = (nxCard && nxCard.name) || S.get('dr_name') || 'You';
+  TUT.g = DR_TUTORIAL.setup(DR_ENGINE, { you: name }); TUT.i = 0; TUT.max = 0; TUT.seen = {};
+  myId = DR_TUTORIAL.YOU; lastSeq = 0; lastTurn = null; lastWinner = null; firstPaint = true; seen = new Set(); prevBank = {}; prevSets = {}; lastFx = null; prevDeck = null;
+  lobby = { code: 'LEARN', host: myId, hostOffline: false, settings: { timer: 0, speed: 'normal' }, paused: null, wins: {}, games: 0, chat: [],
+    members: [{ id: myId, name, bot: false, online: true, card: nxCard ? { name: nxCard.name, level: nxCard.level, avatar: nxCard.avatar } : null },
+      { id: DR_TUTORIAL.AVA, name: 'Ava', bot: true, online: true }] };
+  tutSync();
+}
+function tutSync() {
+  V = JSON.parse(JSON.stringify(TUT.g.view(myId))); V.deadline = null;
+  tutAdvance(); render(); tutBot();
+}
+const tutStep = () => DR_TUTORIAL.STEPS[TUT.i], tutFront = () => DR_TUTORIAL.STEPS[TUT.max];
+function tutAdvance() { // the frontier step moves on by itself once its goal is met
+  const st = DR_TUTORIAL.STEPS;
+  while (TUT.max < st.length - 1) {
+    const s = st[TUT.max];
+    if (s.ready && s.ready(TUT.g)) TUT.seen[TUT.max] = true; // a step only counts as done after it was shown for real
+    if (!s.done || (s.ready && !TUT.seen[TUT.max]) || !s.done(TUT.g)) break;
+    if (TUT.i === TUT.max) TUT.i++; TUT.max++;
+  }
+}
+function tutBot() { // Ava thinks for a moment, then makes her (scripted) move
+  const g = TUT.g;
+  if (TUT.timer || g.phase === 'over' || g.needs() !== DR_TUTORIAL.AVA) return;
+  TUT.timer = setTimeout(() => {
+    TUT.timer = null; if (TUT.g !== g) return;
+    const e = g.act(DR_TUTORIAL.AVA, DR_TUTORIAL.avaMove(g)); if (e) g.act(DR_TUTORIAL.AVA, { type: 'end' });
+    tutSync();
+  }, 1500);
+}
+function tutSend(m) {
+  if (m.t !== 'act') { if (m.t !== 'chat') toast('Not in the practice game'); return; }
+  const g = TUT.g, st = tutFront(), mv = m.move;
+  if (st.ready && !TUT.seen[TUT.max] && !st.ready(g)) return toast("Hang on, it's Ava's move");
+  const ok = st.allow ? st.allow(mv, g) : 'Tap Next on the coach card to keep going.';
+  if (ok !== true) { toast(ok.replace(/<[^>]+>/g, '')); render(); return; }
+  if (TUT.i !== TUT.max) TUT.i = TUT.max;
+  const e = g.act(myId, mv); if (e) toast(e);
+  tutSync();
+}
+function tutBack() { TUT.i = Math.max(0, TUT.i - 1); render(); }
+function tutNext() {
+  if (TUT.i < TUT.max) TUT.i++;
+  else if (!tutFront().done && TUT.max < DR_TUTORIAL.STEPS.length - 1) { TUT.max++; TUT.i = TUT.max; tutAdvance(); }
+  render();
+}
+function tutSkip() { confirmSheet('Skip the tutorial?', 'You can come back to it from the home screen any time.', 'Skip', () => { location.href = location.pathname; }); }
+function tutMenu() {
+  openModal(() => `<h2>Practice game</h2><div class="sub">Step ${TUT.max + 1} of ${DR_TUTORIAL.STEPS.length}</div><div class="opts">
+    <button class="opt" ${on(() => { closeModal(); tutReset(); })}>🔄 Start the tutorial over</button>
+    <button class="opt" ${on(() => { closeModal(); showRules(); })}>❓ Rules summary</button>
+    <button class="opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); closeModal(); render(); })}>${SFX.muted ? '🔊 Turn sound on' : '🔇 Mute sound'}</button>
+    <button class="opt" ${on(() => { location.href = location.pathname; })}>⏭ Skip to the home screen</button>
+    <a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a>
+    <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Close</button></div>`);
+}
+function tutWinHTML() {
+  return `<div class="prompt"><div class="sheet winner"><div class="trophy">🏆</div><h2>You win!</h2>
+    <div class="sub">Three full sets. You know how to play Deal Rush: bank cash, build sets, charge rent, steal, say Nope!, and watch your hand limit.</div><div class="opts">
+    <button class="opt primary" ${on(() => { location.href = location.pathname + '?mode=bots'; })}>🤖 Play vs bots</button>
+    <button class="opt" ${on(tutReset)}>🔄 Replay the tutorial</button>
+    <button class="opt" ${on(() => { location.href = location.pathname; })}>Home</button>
+    <a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a></div></div></div>`;
+}
+// coach card + highlight ring, drawn on top of the live table
+const front = () => TUT.i === TUT.max;
+function tutTargetEl() {
+  const g = TUT.g, st = tutStep(); if (!st || (st.ready && !st.ready(g) && TUT.i === TUT.max)) return null;
+  const modalOpen = $('#modal').classList.contains('open');
+  if (modalOpen) return st.modal ? $('#modal ' + st.modal) : null;
+  // once the cards are picked, point at the button that finishes the job
+  if (V && V.phase === 'discard' && sel.size === V.hand.length - 7 && front()) return document.querySelector('.t-note .btn');
+  if (document.querySelector('.prompt') && paySel.size && front()) return document.querySelector('.prompt .opt.primary');
+  let t = typeof st.target === 'function' ? st.target(g) : st.target; if (!t) return null;
+  if (/^#[\w-]+$/.test(t)) { const id = t.slice(1); return document.querySelector(`.prompt [data-cid="${id}"]`) || document.querySelector(`.t-held [data-cid="${id}"]`) || document.querySelector(`[data-cid="${id}"]`); }
+  return document.querySelector(t);
+}
+function tutPaint() {
+  if (!TUT || !TUT.g) return; // (render runs once before this part of the file loads)
+  const st = tutStep(), g = TUT.g, front = TUT.i === TUT.max, waiting = front && st.ready && !TUT.seen[TUT.i] && !st.ready(g);
+  let c = TUT.coach; if (!c) { c = TUT.coach = Object.assign(document.createElement('div'), { className: 'tut-coach' }); document.body.appendChild(c); }
+  if (g.winner) { c.style.display = 'none'; tutRing(null); return; }
+  c.style.display = '';
+  const n = DR_TUTORIAL.STEPS.length, needsNext = !front || !st.done;
+  const title = waiting ? "Ava's move" : st.title, text = waiting ? 'Watch what Ava does…' : st.text;
+  c.innerHTML = `<div class="tc-top"><span class="tc-step">${TUT.i + 1} / ${n}</span><b>${title}</b><button class="tc-skip" data-tut="skip">Skip</button></div>
+    <div class="tc-text">${text}</div>
+    <div class="tc-bar"><i style="width:${Math.round((TUT.max + (g.winner ? 1 : 0)) / n * 100)}%"></i></div>
+    <div class="tc-nav"><button class="btn small" data-tut="back" ${TUT.i ? '' : 'disabled'}>‹ Back</button>
+    ${needsNext ? `<button class="btn small primary" data-tut="next">Next ›</button>` : `<span class="tc-do">${waiting || !st.allow ? '⏳ Ava is playing' : '👆 Your move'}</span>`}</div>`;
+  c.classList.toggle('docked', !!(document.querySelector('.prompt') || $('#modal').classList.contains('open')));
+  tutRing(tutTargetEl());
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-tut]'); if (!b) return;
+  SFX.play('tap'); const k = b.dataset.tut;
+  if (k === 'next') tutNext(); else if (k === 'back') tutBack(); else if (k === 'skip') tutSkip();
+});
+function tutRing(el) {
+  let r = TUT.ring; if (!r) { r = TUT.ring = Object.assign(document.createElement('div'), { className: 'tut-ring' }); document.body.appendChild(r); }
+  TUT.el = el;
+  if (!el) { r.style.display = 'none'; TUT.lastTarget = null; return; }
+  if (TUT.lastTarget !== el) { TUT.lastTarget = el; const sc = el.closest('.t-held, .pickgrid'); if (sc && sc.scrollWidth > sc.clientWidth) sc.scrollTo({ left: el.offsetLeft - sc.clientWidth / 2 + el.offsetWidth / 2, behavior: 'smooth' }); } // never scroll the page itself
+  tutPlace();
+}
+function tutPlace() {
+  const r = TUT.ring, el = TUT.el, c = TUT.coach; if (!r || !c) return;
+  if (!el || !el.isConnected) { r.style.display = 'none'; } else {
+    const b = el.getBoundingClientRect(), pad = 6;
+    r.style.display = ''; Object.assign(r.style, { left: b.left - pad + 'px', top: b.top - pad + 'px', width: b.width + pad * 2 + 'px', height: b.height + pad * 2 + 'px' });
+  }
+  // keep the coach clear of what it points at: below targets up top, above targets down low
+  if (c.classList.contains('docked') || !el || !el.isConnected) { c.style.top = ''; c.style.bottom = ''; return; }
+  const b = el.getBoundingClientRect(), h = c.offsetHeight, mid = document.querySelector('.t-mid');
+  if (mid) { // best spot: over the deck/discard in the middle of the table, if that doesn't hide the target
+    const m = mid.getBoundingClientRect(), top = Math.max(8, m.top + (m.height - h) / 2);
+    if (top + h < b.top - 4 || top > b.bottom + 4) { c.style.top = top + 'px'; c.style.bottom = 'auto'; return; }
+  }
+  if (b.top + b.height / 2 < innerHeight * .45) { c.style.top = Math.min(innerHeight - h - 8, b.bottom + 14) + 'px'; c.style.bottom = 'auto'; }
+  else { c.style.bottom = 'auto'; c.style.top = Math.max(8, b.top - h - 14) + 'px'; }
+}
+if (LEARN) setInterval(() => {
+  if (!TUT.g) return;
+  const want = tutTargetEl(); if (want !== TUT.el) tutRing(want); else tutPlace(); // modals open/close without a render
+  if (TUT.coach) TUT.coach.classList.toggle('docked', !!(document.querySelector('.prompt') || $('#modal').classList.contains('open')));
+}, 150);
+
+// ---------- full-size card preview: hover on desktop, press and hold on phones ----------
+(() => {
+  const z = document.createElement('div'); z.id = 'zoom'; document.body.appendChild(z);
+  let curId = null, anchor = null, last = null, holdT = null, held = false;
+  const extra = c => {
+    if (!V || c.type !== 'rent') return '';
+    const me = V.players.find(p => p.id === myId), cols = c.any ? ORDER.filter(col => me.sets[col]) : c.colors;
+    const rows = cols.map(col => `<div class="zr"><i style="background:${COLORS[col].hex}"></i>${COLORS[col].label}<b>${rentOf(me, col)}M</b></div>`).join('');
+    return `<div class="zx"><small>You'd charge now</small>${rows || '<div class="zr">No properties yet<b>0M</b></div>'}</div>`;
+  };
+  function show(el) {
+    const id = el.getAttribute('data-cid'), c = CARDS.get(id); if (!c) return hide();
+    if (id !== curId) {
+      const html = cardHTML(c, 'sel').replace(/ (fresh|sel)\b/g, '');
+      z.innerHTML = html + extra(c); curId = id;
+    }
+    anchor = el; place(); z.classList.add('on');
+  }
+  function place() {
+    if (!anchor || !anchor.isConnected) return;
+    const r = anchor.getBoundingClientRect(), w = z.offsetWidth, h = z.offsetHeight, pad = 10;
+    let x = r.right + 14; if (x + w > innerWidth - pad) x = r.left - w - 14;
+    if (x < pad) x = Math.min(innerWidth - w - pad, Math.max(pad, r.left + r.width / 2 - w / 2));
+    let y = r.top + r.height / 2 - h / 2;
+    if (x === r.left + r.width / 2 - w / 2 || (x < r.right && x + w > r.left)) y = r.top - h - 12 > pad ? r.top - h - 12 : r.bottom + 12;
+    y = Math.min(innerHeight - h - pad, Math.max(pad, y));
+    z.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+  }
+  function hide() { z.classList.remove('on'); curId = null; anchor = null; }
+  const target = e => e.target.closest && e.target.closest('[data-cid]');
+  document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const t = target(e); t ? show(t) : hide(); });
+  document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') last = [e.clientX, e.clientY]; }, { passive: true });
+  document.addEventListener('pointerleave', hide);
+  // after a redraw the card under the mouse is a new element: re-point the preview at it
+  new MutationObserver(() => {
+    if (!curId || !last) return;
+    const el = document.elementFromPoint(last[0], last[1]), t = el && el.closest('[data-cid]');
+    t ? show(t) : hide();
+  }).observe(document.getElementById('app'), { childList: true });
+  // touch: hold 350ms to preview, release to close; the tap that follows is swallowed
+  document.addEventListener('touchstart', e => {
+    const t = target(e); clearTimeout(holdT); held = false; if (!t) return;
+    const p = e.touches[0], sx = p.clientX, sy = p.clientY;
+    holdT = setTimeout(() => { held = true; show(t); if (navigator.vibrate) navigator.vibrate(10); }, 350);
+    const mv = ev => { const q = ev.touches[0]; if (Math.hypot(q.clientX - sx, q.clientY - sy) > 10) { clearTimeout(holdT); document.removeEventListener('touchmove', mv); } };
+    document.addEventListener('touchmove', mv, { passive: true });
+  }, { passive: true });
+  document.addEventListener('touchend', () => { clearTimeout(holdT); if (held) setTimeout(hide, 0); }, { passive: true });
+  document.addEventListener('click', e => { if (held) { held = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('contextmenu', e => { if (target(e)) e.preventDefault(); });
+  addEventListener('scroll', () => anchor && place(), true);
+})();
