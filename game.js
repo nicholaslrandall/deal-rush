@@ -55,7 +55,7 @@ class Game {
   }
   get cur() { return this.players[this.turn]; }
   P(id) { return this.players.find(p => p.id === id); }
-  say(s) { this.log.push(s); if (this.log.length > 80) this.log.shift(); }
+  say(s, k = '') { this.log.push({ n: this.turnNo || 0, s, k }); if (this.log.length > 400) this.log.shift(); }
   draw(p, k) {
     for (let i = 0; i < k; i++) {
       if (!this.deck.length) { this.deck = shuffle(this.discard); this.discard = []; }
@@ -63,7 +63,7 @@ class Game {
       p.hand.push(this.deck.pop());
     }
   }
-  startTurn() { const p = this.cur; this.draw(p, p.hand.length ? 2 : 5); this.playsLeft = 3; this.phase = 'play'; this.say(`${p.name}'s turn`); }
+  startTurn() { this.turnNo = (this.turnNo || 0) + 1; const p = this.cur; this.draw(p, p.hand.length ? 2 : 5); this.playsLeft = 3; this.phase = 'play'; this.say(`${p.name}'s turn`, 'turn'); }
   group(p, c) { return p.sets[c] || (p.sets[c] = { cards: [], house: null, hotel: null }); }
   complete(p, c) { const g = p.sets[c]; return !!g && g.cards.length >= COLORS[c].size && g.cards.some(x => !x.any); }
   completeColors(p) { return ALL.filter(c => this.complete(p, c)); }
@@ -94,7 +94,7 @@ class Game {
   place(p, card, c) { card.color = c; this.group(p, c).cards.push(card); }
   checkWin() {
     if (this.winner) return;
-    for (const p of this.players) if (this.completeColors(p).length >= 3) { this.winner = p.id; this.phase = 'over'; this.pending = null; this.say(`🏆 ${p.name} wins with 3 full sets!`); return; }
+    for (const p of this.players) if (this.completeColors(p).length >= 3) { this.winner = p.id; this.phase = 'over'; this.pending = null; this.say(`🏆 ${p.name} wins with 3 full sets!`, 'big'); return; }
   }
   needs() {
     if (this.phase === 'over') return null;
@@ -199,7 +199,7 @@ class Game {
       case 'dealbreaker':
         if (!okOpp) return 'Pick a player';
         if (!this.complete(opp, m.color)) return 'Pick a complete set';
-        this.spend(p, card); this.say(`${p.name} is pulling a Heist on ${opp.name}'s ${COLORS[m.color].label} set!`);
+        this.spend(p, card); this.say(`💥 ${p.name} is pulling a Heist on ${opp.name}'s ${COLORS[m.color].label} set!`, 'big');
         return this.startPending('deal', p, [opp.id], { color: m.color });
       case 'house': case 'hotel': {
         const c = m.color, g = p.sets[c];
@@ -235,7 +235,7 @@ class Game {
     if (nope) {
       const c = p.hand.find(x => x.action === 'nope'); if (!c) return 'No Nope! card';
       this.show(p, c, 'play'); this.takeHand(p, c.id); this.discard.push(c);
-      pd.blocked = !pd.blocked; this.say(`${p.name} played Nope!`);
+      pd.blocked = !pd.blocked; this.say(`✋ ${p.name} played Nope!`, 'big');
       const t = pd.targets[pd.idx]; pd.responder = p.id === t ? pd.actor : t;
       if (this.hasNope(this.P(pd.responder))) return;
     }
@@ -297,7 +297,7 @@ class Game {
       players: this.players.map(p => ({ id: p.id, name: p.name, bot: p.bot, handCount: p.hand.length, bank: p.bank, sets: p.sets, complete: this.completeColors(p) })),
       hand: (this.P(pid) || { hand: [] }).hand,
       turn: this.cur.id, playsLeft: this.playsLeft, phase: this.phase, pending: this.pending,
-      log: this.log.slice(-30), deckCount: this.deck.length, discardTop: this.discard[this.discard.length - 1] || null,
+      log: this.log.slice(-200), turnNo: this.turnNo, deckCount: this.deck.length, discardTop: this.discard[this.discard.length - 1] || null,
       winner: this.winner, needs: this.needs(), lastPlay: this.lastPlay || null,
     };
   }

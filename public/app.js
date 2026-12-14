@@ -30,6 +30,7 @@ const $ = s => document.querySelector(s);
 const S = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
 const roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 
+let clockOff = 0, sortHand = S.get('dr_sort') !== false;
 let seen = new Set(), seenNext = new Set(), firstPaint = true, lastSeq = 0, lastTurn = null, lastWinner = null, prevBank = {};
 let ws, lobby = null, V = null, myId = null, botCount = S.get('dr_bots') || 2, sel = new Set(), paySel = new Set(), payKey = '';
 
@@ -57,7 +58,7 @@ function handle(m) {
   if (m.t === 'joined') { myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); history.replaceState(null, '', '?room=' + m.code); }
   else if (m.t === 'state') {
     const wasTurn = V && V.needs === myId;
-    lobby = m.room; V = m.game;
+    lobby = m.room; V = m.game; clockOff = (m.now || Date.now()) - Date.now();
     if (V && V.needs === myId && !wasTurn && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(30);
     render();
   }
@@ -155,6 +156,7 @@ function lobbyHTML() {
     <div class="panel"><h3>Room code</h3><div class="code">${lobby.code}</div>
       <button class="btn primary" ${on(() => shareLink(url))}>Share invite link</button>
       <div class="hint">${esc(url)}</div></div>
+    ${settingsHTML(host)}
     <div class="panel"><h3>Players (${lobby.members.length}/5)</h3>
       ${lobby.members.map(m => `<div class="member"><span class="dot ${m.online ? '' : 'off'}"></span>${m.bot ? '🤖 ' : ''}${esc(m.name)}${m.id === lobby.host ? ' 👑' : ''}<span class="you">${m.id === myId ? 'you' : host && !m.bot ? `<button class="btn small" ${on(() => send({ t: 'kick', id: m.id }))}>Remove</button>` : ''}</span></div>`).join('')}
       ${host ? `<div class="row"><button class="btn small" ${lobby.members.length >= 5 ? 'disabled' : ''} ${on(() => send({ t: 'addBot' }))}>+ Add bot</button><button class="btn small" ${nb ? '' : 'disabled'} ${on(() => send({ t: 'removeBot' }))}>− Remove bot</button></div>
@@ -184,8 +186,11 @@ function gameHTML() {
       <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
     </div>`).join('')}</div>`;
   h += `<div class="status"><div class="turnpill ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? ` <span class="plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
-    <div class="logline" ${on(showLog)}>${esc(V.log[V.log.length - 1] || '')}</div>
-    <button class="mute" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); if (!SFX.muted) SFX.play('tap'); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button></div>`;
+    ${V.deadline ? `<div class="clock ${V.needs === myId ? 'mine' : ''}"><span data-clock>${secsLeft()}</span>s</div>` : ''}
+    <div class="logline" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
+    <button class="mute" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); if (!SFX.muted) SFX.play('tap'); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
+    <button class="mute" aria-label="Menu" ${on(showMenu)}>☰</button></div>
+    ${V.deadline && V.needs === myId ? `<div class="timebar"><i data-bar></i></div>` : ''}`;
   h += `<div class="table">
     <div class="center"><div class="pile">${V.deckCount ? backHTML() : '<div class="empty"></div>'}<div>${V.deckCount} left</div></div>
       <div class="pile">${V.discardTop ? cardHTML(V.discardTop) : '<div class="empty"></div>'}<div>Discard</div></div></div>
@@ -193,6 +198,8 @@ function gameHTML() {
     <div class="sets">${ORDER.filter(c => me.sets[c]).map(c => stackHTML(me, c, canPlay)).join('') || '<span class="nothing">Play property cards to build sets</span>'}</div>
     <div class="mine-h"><span>Your bank</span><b>${sum(me.bank)}M</b></div>
     <div class="bankpile" ${on(() => showCards('Your bank', me.bank))}><div class="amt ${bump(me)}">${sum(me.bank)}M</div><div class="bankmini">${me.bank.map(c => `<span>${c.value}M</span>`).join('') || '<span class="nothing" style="background:none">Empty</span>'}</div></div>
+    <div class="mine-h"><span>Turn log</span><button class="linkbtn" ${on(showLog)}>Full log ›</button></div>
+    <div class="tlog" ${on(showLog)}>${logHTML(V.log.slice(-10), true)}</div>
   </div>`;
   // waiting / discard bars
   let bar = '';
@@ -203,9 +210,11 @@ function gameHTML() {
     bar = `<div class="waitbar"><span class="spin"></span>Waiting for ${esc(nameOf(V.needs))} to ${pd.stage === 'pay' ? 'pay' : 'respond'}…</div>`;
   }
   if (V.phase !== 'discard') sel.clear();
+  const hand = sortHand ? V.hand.slice().sort((a, b) => handRank(a) - handRank(b)) : V.hand;
   h += `<div class="handwrap">${bar}<div class="handbar"><span class="lbl">Your hand · ${V.hand.length}</span>
-    ${canPlay ? `<button class="btn small primary" ${on(() => move({ type: 'end' }))}>End turn</button>` : ''}</div>
-    <div class="hand ${canPlay ? '' : 'dim'}">${V.hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div></div></div>`;
+    <button class="btn small ghost" ${on(() => { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); })}>${sortHand ? 'Sorted ✓' : 'Sort'}</button>
+    ${canPlay ? `<button class="btn small primary" ${on(endTurn)}>End turn${V.playsLeft ? ` · ${V.playsLeft} left` : ''}</button>` : ''}</div>
+    <div class="hand ${canPlay ? '' : 'dim'}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div></div></div>`;
   h += promptHTML(me);
   return h;
 }
@@ -279,7 +288,7 @@ function showPlayer(o) {
     <div class="pgroup"><h4>Bank · ${sum(o.bank)}M</h4><div class="pickgrid" style="--cw:56px">${o.bank.map(c => cardHTML(c)).join('') || '<div class="hint">Empty</div>'}</div></div>
     <div class="opts"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`);
 }
-function showLog() { openModal(() => `<h2>Game log</h2><div class="loglist">${V.log.map(l => `<div>${esc(l)}</div>`).join('')}</div><div class="opts" style="margin-top:12px"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`); }
+function showLog() { openModal(() => `<h2>Turn log</h2><div class="tlog full">${logHTML(V.log, false)}</div><div class="opts" style="margin-top:12px"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`); }
 function showRules() {
   openModal(() => `<h2>How to play</h2><div class="sub" style="line-height:1.55;color:#dfeee8">
     <b>Goal:</b> be first to collect <b>3 complete property sets</b> of different colors.<br><br>
@@ -388,7 +397,7 @@ function effects() {
   SFX.lastAsk = ask;
   if (V.hand.length > (SFX.lastHand ?? 99)) SFX.play('deal', V.hand.length - SFX.lastHand);
   SFX.lastHand = V.hand.length;
-  if (V.turn !== lastTurn) { const was = lastTurn; lastTurn = V.turn; if (was !== null && V.turn === myId && !V.winner) { banner('Your turn'); SFX.play('turn'); } }
+  if (V.turn !== lastTurn) { const was = lastTurn; lastTurn = V.turn; if (was !== null && V.turn === myId && !V.winner) { const sp = document.getElementById('spot'), busy = sp && sp.classList.contains('show'); setTimeout(() => { if (sp) sp.className = ''; banner('Your turn'); SFX.play('turn'); }, busy ? 1400 : 0); } }
   if (V.winner && V.winner !== lastWinner) { lastWinner = V.winner; confetti(V.winner === myId ? 160 : 60); SFX.play(V.winner === myId ? 'win' : 'lose_game'); }
   if (!V.winner) lastWinner = null;
 }
@@ -398,7 +407,7 @@ function spotlight(lp) {
   const verb = lp.how === 'bank' ? `banked ${c.value}M` : lp.how === 'prop' ? 'played a property' : c.action === 'nope' ? 'said NOPE!' : `played ${c.type === 'rent' ? 'Rent' : c.name}`;
   el.innerHTML = `<div class="spotcard">${cardHTML({ ...c, id: undefined })}</div><div class="spotcap"><b>${esc(who)}</b> ${esc(verb)}</div>`;
   el.className = 'show ' + (c.action === 'dealbreaker' || c.action === 'nope' ? 'big' : '') + (lp.how === 'play' ? '' : ' quick');
-  clearTimeout(el._t); el._t = setTimeout(() => el.className = '', lp.how === 'play' ? 1500 : 900);
+  el.onclick = () => { el.className = ''; }; clearTimeout(el._t); el._t = setTimeout(() => el.className = '', (lp.how === 'play' ? 2400 : 1300) * (lobby.settings && lobby.settings.speed === 'fast' ? .65 : 1));
 }
 function banner(text) {
   const el = Object.assign(document.createElement('div'), { className: 'banner', innerHTML: `<span>${text}</span>` });
@@ -441,6 +450,7 @@ const SFX = {
     const T = this.tone.bind(this), N = this.noise.bind(this);
     switch (name) {
       case 'tap': T(900, 0, .05, { type: 'triangle', vol: .12 }); break;
+      case 'tick': T(1400, 0, .06, { type: 'square', vol: .06 }); break;
       case 'flip': N(0, .07, { freq: 3500, q: .8, vol: .35 }); break;
       case 'deal': for (let i = 0; i < Math.min(n, 5); i++) N(i * .09, .08, { freq: 2600 + i * 300, q: .7, vol: .3 }); break;
       case 'place': N(0, .06, { freq: 1200, vol: .35 }); T(180, 0, .12, { vol: .25, to: 90 }); break;
@@ -466,3 +476,51 @@ const SFX = {
     this.play({ dealbreaker: 'heist', nope: 'nope', house: 'build', hotel: 'build', passgo: 'deal', debt: 'cash', birthday: 'cash' }[c.action] || 'action');
   },
 };
+
+// ---------- quality of life ----------
+const RANK = { money: 0, prop: 1, wild: 2, rent: 3, action: 4 };
+function handRank(c) { return RANK[c.type] * 1000 + (c.type === 'prop' || c.type === 'wild' ? ORDER.indexOf(c.colors[0]) * 10 : 0) + (c.type === 'action' ? Object.keys(ACT).indexOf(c.action) * 10 : 0) + (c.value || 0); }
+function endTurn() {
+  if (V.playsLeft > 0 && V.hand.length) return sheet('End turn?', `You still have ${V.playsLeft} play${V.playsLeft > 1 ? 's' : ''} left.`, '', [{ label: 'End turn', primary: true, fn: () => move({ type: 'end' }) }]);
+  move({ type: 'end' });
+}
+function secsLeft() { return V && V.deadline ? Math.max(0, Math.ceil((V.deadline - (Date.now() + clockOff)) / 1000)) : 0; }
+let lastTick = null;
+setInterval(() => {
+  if (!V || !V.deadline) return;
+  const left = secsLeft(), total = (lobby.settings && lobby.settings.timer) || 40;
+  document.querySelectorAll('[data-clock]').forEach(e => { e.textContent = left; e.parentElement.classList.toggle('low', left <= 10); });
+  document.querySelectorAll('[data-bar]').forEach(e => { e.style.width = Math.max(0, (V.deadline - (Date.now() + clockOff)) / (total * 10)) + '%'; e.classList.toggle('low', left <= 10); });
+  if (V.needs === myId && left <= 5 && left > 0 && left !== lastTick) { lastTick = left; SFX.play('tick'); }
+}, 200);
+const KIND_ICON = { turn: '▶', big: '' };
+function logHTML(entries, compact) {
+  let out = '', cur = null;
+  for (const e of entries) {
+    if (e.k === 'turn') { out += `<div class="lt">${compact ? '' : `<span>T${e.n}</span>`}${esc(e.s)}</div>`; cur = e.n; continue; }
+    out += `<div class="le ${e.k}">${esc(e.s)}</div>`;
+  }
+  return out || '<div class="le">Nothing yet.</div>';
+}
+function settingsHTML(host) {
+  const st = lobby.settings || { timer: 40, speed: 'normal' };
+  const row = (label, key, opts) => `<div class="setrow"><span>${label}</span><div class="seg">${opts.map(([v, t]) => `<button class="${st[key] === v ? 'on' : ''}" ${host ? on(() => send({ t: 'settings', [key]: v })) : 'disabled'}>${t}</button>`).join('')}</div></div>`;
+  return `<div class="panel"><h3>Game settings${host ? '' : ' (host)'}</h3>
+    ${row('Turn timer', 'timer', [[0, 'Off'], [30, '30s'], [40, '40s'], [60, '60s'], [90, '90s']])}
+    ${row('Bot speed', 'speed', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['fast', 'Fast']])}</div>`;
+}
+function showMenu() {
+  const host = lobby.host === myId;
+  openModal(() => `<h2>Menu</h2><div class="sub">Room ${esc(lobby.code)} · Turn ${V.turnNo || 1}</div>
+    ${settingsHTML(host).replace('class="panel"', 'class="panel flat"')}
+    <div class="opts" style="margin-top:12px">
+      <button class="opt" ${on(() => { closeModal(); showLog(); })}>📜 Turn log</button>
+      <button class="opt" ${on(() => { closeModal(); showRules(); })}>❓ How to play</button>
+      <button class="opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); closeModal(); render(); })}>${SFX.muted ? '🔊 Turn sound on' : '🔇 Mute sound'}</button>
+      <button class="opt" ${on(() => { closeModal(); shareLink(location.origin + location.pathname + '?room=' + lobby.code); })}>🔗 Share room link</button>
+      ${host ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Restart the game?', 'Everyone gets a fresh deal. The current game is lost.', 'Restart game', () => send({ t: 'rematch' })); })}>🔄 Restart game</button>
+      <button class="opt" ${on(() => { closeModal(); confirmSheet('Back to lobby?', 'Ends this game so you can change players or bots.', 'Back to lobby', () => send({ t: 'lobby' })); })}>🏠 Back to lobby</button>` : ''}
+      <button class="opt danger" ${on(() => { closeModal(); confirmSheet('Leave the game?', 'You can rejoin from the same device with the room link.', 'Leave', leave); })}>🚪 Leave game</button>
+      <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Close</button></div>`);
+}
+function confirmSheet(title, sub, label, fn) { sheet(title, sub, '', [{ label, primary: true, fn }]); }
