@@ -28,7 +28,7 @@ function addBot(room) {
   room.members.push({ id: id(), name, bot: true });
 }
 const SPEED = { relaxed: 2600, normal: 1800, fast: 1000 };
-function roomInfo(room) { return { code: room.code, host: room.host, settings: room.settings, members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, online: m.bot || !!(m.ws && m.ws.readyState === 1) })) }; }
+function roomInfo(room) { return { code: room.code, host: room.host, settings: room.settings, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, online: m.bot || !!(m.ws && m.ws.readyState === 1) })) }; }
 function broadcast(room) {
   armClock(room);
   const info = roomInfo(room), now = Date.now();
@@ -44,8 +44,9 @@ function scheduleBots(room) {
     room.timer = null;
     if (room.game !== g || g.phase === 'over') return;
     try {
-      const m = botMove(g, who.id);
+      const m = botMove(g, who.id), before = g.lastPlay && g.lastPlay.seq;
       let err = g.act(who.id, m);
+      botTalk(room, g, who, before);
       if (err) {
         const pd = g.pending;
         const fb = pd ? (pd.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(who.id), pd.amount) } : { type: 'respond', nope: false })
@@ -64,7 +65,7 @@ function armClock(room) {
   if (!g || g.phase === 'over' || !secs) return clearClock(room);
   const needs = g.needs(), who = room.members.find(m => m.id === needs);
   if (!who || who.bot) return clearClock(room);
-  const pd = g.pending, key = [g.turnNo, needs, g.phase, pd ? pd.uid + pd.stage + pd.idx + pd.responder : ''].join('|');
+  const pd = g.pending, key = [g.turnNo, needs, g.phase, g.seq || 0, g.playsLeft, g.P(needs).hand.length, pd ? pd.uid + pd.stage + pd.idx + pd.responder : ''].join('|');
   if (key === room.clockKey) return;
   clearTimeout(room.clock); room.clockKey = key; room.deadline = Date.now() + secs * 1000;
   room.clock = setTimeout(() => timeout(room, g, who, key), secs * 1000 + 300);
@@ -80,6 +81,20 @@ function timeout(room, g, who, key) {
     if (g.phase === 'discard' && g.cur === p) g.act(who.id, botMove(g, who.id));
   }
   room.clockKey = null; broadcast(room);
+}
+let chatId = 0;
+function chat(room, who, text) { (room.chat = room.chat || []).push({ id: ++chatId, by: who.id, name: who.name, text, ts: Date.now() }); if (room.chat.length > 100) room.chat.shift(); }
+const TAUNTS = {
+  dealbreaker: ['Thanks for building that for me 😈', "That set looks better on my side.", 'Heist complete. 💰'],
+  sly: ['Mine now 😏', 'Swiped!', "You weren't using that, right?"],
+  forced: ['Fair trade. Mostly. 😇', 'Swapsies!'],
+  debt: ['Pay up 💸', 'Debt collector has arrived.'],
+  birthday: ['🎂 Where are my presents?'],
+  nope: ['NOPE. 🙅', 'Not today.', 'Nice try.'],
+};
+function botTalk(room, g, who, before) {
+  const lp = g.lastPlay; if (!lp || lp.seq === before || lp.by !== who.id) return;
+  const lines = TAUNTS[lp.card.action]; if (lines && Math.random() < .45) chat(room, who, lines[Math.floor(Math.random() * lines.length)]);
 }
 function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot }))); }
 
@@ -121,6 +136,7 @@ wss.on('connection', ws => {
       room.clockKey = null; return broadcast(room);
     }
     if (m.t === 'lobby' && host && room.game) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.game = null; return broadcast(room); }
+    if (m.t === 'chat') { const text = String(m.text || '').trim().slice(0, 160); if (!text) return; chat(room, me, text); return broadcast(room); }
     if (m.t === 'act' && room.game) { const e = room.game.act(me.id, m.move); if (e) err(e); return broadcast(room); }
   });
   ws.on('close', () => { if (room) broadcast(room); });

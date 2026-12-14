@@ -48,13 +48,14 @@ function buildDeck() {
 class Game {
   constructor(players) {
     this.players = players.map(p => ({ id: p.id, name: p.name, bot: !!p.bot, hand: [], bank: [], sets: {} }));
-    this.deck = shuffle(buildDeck()); this.discard = []; this.log = []; this.winner = null; this.pending = null;
+    this.deck = shuffle(buildDeck()); this.discard = []; this.log = []; this.fx = []; this.winner = null; this.pending = null;
     this.players.forEach(p => this.draw(p, 5));
     this.turn = Math.floor(Math.random() * this.players.length);
     this.startTurn();
   }
   get cur() { return this.players[this.turn]; }
   P(id) { return this.players.find(p => p.id === id); }
+  fxPush(o) { this.fxSeq = (this.fxSeq || 0) + 1; this.fx.push({ seq: this.fxSeq, ...o }); if (this.fx.length > 20) this.fx.shift(); }
   say(s, k = '') { this.log.push({ n: this.turnNo || 0, s, k }); if (this.log.length > 400) this.log.shift(); }
   draw(p, k) {
     for (let i = 0; i < k; i++) {
@@ -244,22 +245,22 @@ class Game {
   }
   resolve() { // returns true if waiting on a payment
     const pd = this.pending, t = this.P(pd.targets[pd.idx]), a = this.P(pd.actor);
-    if (pd.blocked) { this.say(`…blocked! ${t.name} is safe`); pd.idx++; return false; }
+    if (pd.blocked) { this.say(`…blocked! ${t.name} is safe`); this.fxPush({ kind: 'blocked', from: a.id, to: t.id }); pd.idx++; return false; }
     if (pd.kind === 'pay') {
       const pay = this.payable(t), tot = sum(pay);
       if (!tot) { this.say(`${t.name} has nothing to pay`); pd.idx++; return false; }
-      if (tot <= pd.amount) { this.transfer(t, a, pay.map(c => c.id)); this.say(`${t.name} paid everything they had (${tot}M)`); pd.idx++; this.checkWin(); return false; }
+      if (tot <= pd.amount) { this.fxPush({ kind: 'pay', from: t.id, to: a.id, amount: tot, cards: pay.slice(0, 8) }); this.transfer(t, a, pay.map(c => c.id)); this.say(`${t.name} paid everything they had (${tot}M)`); pd.idx++; this.checkWin(); return false; }
       pd.stage = 'pay'; return true;
     }
-    if (pd.kind === 'sly') { const c = this.removePlaced(t, pd.take); if (c) this.place(a, c, c.color); this.say(`${a.name} swiped it`); }
+    if (pd.kind === 'sly') { const c = this.removePlaced(t, pd.take); if (c) { this.place(a, c, c.color); this.fxPush({ kind: 'steal', from: t.id, to: a.id, cards: [c] }); } this.say(`${a.name} swiped it`); }
     if (pd.kind === 'forced') {
       const c1 = this.removePlaced(t, pd.take), c2 = this.removePlaced(a, pd.give);
-      if (c1) this.place(a, c1, c1.color); if (c2) this.place(t, c2, c2.color); this.say('Swap done');
+      if (c1) this.place(a, c1, c1.color); if (c2) this.place(t, c2, c2.color); this.fxPush({ kind: 'swap', from: t.id, to: a.id, cards: [c1, c2].filter(Boolean) }); this.say('Swap done');
     }
     if (pd.kind === 'deal') {
       const g = t.sets[pd.color];
       if (g) {
-        delete t.sets[pd.color]; const ag = this.group(a, pd.color);
+        delete t.sets[pd.color]; const ag = this.group(a, pd.color); this.fxPush({ kind: 'heist', from: t.id, to: a.id, color: pd.color, cards: g.cards.slice() });
         g.cards.forEach(c => this.place(a, c, pd.color));
         for (const k of ['house', 'hotel']) if (g[k]) { if (!ag[k]) ag[k] = g[k]; else a.bank.push(g[k]); }
         this.say(`${a.name} stole the ${COLORS[pd.color].label} set!`);
@@ -275,7 +276,7 @@ class Game {
     const tot = sum(sel);
     if (tot < pd.amount && sel.length < all.length) return `You need to pay at least ${pd.amount}M`;
     const a = this.P(pd.actor);
-    this.transfer(p, a, sel.map(c => c.id));
+    this.fxPush({ kind: 'pay', from: p.id, to: a.id, amount: tot, cards: sel.slice(0, 8) }); this.transfer(p, a, sel.map(c => c.id));
     this.say(`${p.name} paid ${a.name} ${tot}M`);
     pd.idx++; this.checkWin(); if (this.phase === 'over') return;
     this.advance();
@@ -298,7 +299,7 @@ class Game {
       hand: (this.P(pid) || { hand: [] }).hand,
       turn: this.cur.id, playsLeft: this.playsLeft, phase: this.phase, pending: this.pending,
       log: this.log.slice(-200), turnNo: this.turnNo, deckCount: this.deck.length, discardTop: this.discard[this.discard.length - 1] || null,
-      winner: this.winner, needs: this.needs(), lastPlay: this.lastPlay || null,
+      winner: this.winner, needs: this.needs(), lastPlay: this.lastPlay || null, fx: this.fx.slice(-8), fxSeq: this.fxSeq || 0,
     };
   }
 }
