@@ -608,3 +608,67 @@ body.robbed #app{animation:robbed 1.8s}
   .hand .card{margin:0}
 }
 .obank:empty{display:none!important}
+
+/* ================= v7: full-size opponent cards + readable cash ================= */
+.osets.big{--mw:clamp(84px,7vw,108px);display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;margin-top:10px}
+.osets.big .stack{flex:none}
+.ocash{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin-top:8px;padding:6px 10px;border-radius:10px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.08)}
+.ocash .lbl{font-size:11px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:#9fbfb2}
+.ocash>b{font-family:'Archivo Black';font-size:24px;line-height:1;color:var(--gold);text-shadow:0 2px 0 rgba(0,0,0,.4)}
+.ocash.up>b{animation:cashup .9s ease}.ocash.down>b{animation:cashdown .9s ease}
+@keyframes cashup{30%{transform:scale(1.35);color:#4ade80}}@keyframes cashdown{30%{transform:scale(1.35);color:#ff5a5a}}
+.ocash .bills{display:flex;flex-wrap:wrap;gap:4px}
+.bill{font:900 13px/1 Inter;padding:5px 7px;border-radius:6px;color:#222;background:#efe6cf;box-shadow:inset 0 0 0 2px rgba(0,0,0,.18)}
+.bill.m1{background:#f3ecd8}.bill.m2{background:#f6d3c9}.bill.m3{background:#d8ecd0}.bill.m4{background:#cfe0f5}.bill.m5{background:#e3d3f1}.bill.m10{background:#f8de7e}
+.ometa .backs b{font-size:14px}
+.oname{font-size:18px}
+@media (max-width:620px){
+  .osets.big{--mw:78px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}
+  .osets.big::-webkit-scrollbar{display:none}
+  .ocash>b{font-size:20px}
+  .opp .ometa{display:inline-flex}
+}
+/* general readability */
+.status .turnpill{font-size:16px}
+.logline,.tlog{font-size:14px}
+.sets .stack .badge,.osets .stack .badge{font-size:12px;font-weight:900}
+@media (min-width:860px){
+  .hand{--cw:clamp(118px,23vh,180px);justify-content:center;overflow:visible;padding:22px 20px 12px}
+  .hand .card+.card{margin-left:min(12px,calc((100cqw - 40px - var(--n) * var(--cw)) / (var(--n) - 1)))}
+  .hand .card{box-shadow:-6px 0 14px rgba(0,0,0,.35),0 4px 10px rgba(0,0,0,.25)}
+}
+@media (min-width:860px){.hand{gap:0}}
+/* pause, scoreboard, autoplay */
+.pause{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(4,20,14,.78);backdrop-filter:blur(6px);animation:fadein .25s ease}
+@keyframes fadein{from{opacity:0}}
+.pbox{width:min(92vw,380px);text-align:center;padding:26px 22px;border-radius:22px;background:linear-gradient(180deg,#1d5a44,#123d2e);box-shadow:0 30px 80px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12)}
+.pbox .pic{font-size:54px;line-height:1;animation:breathe 2s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.12)}}
+.pbox h2{font-family:'Archivo Black';font-size:34px;margin:8px 0 4px}
+.pbox .sub{color:#cfe4db;margin-bottom:18px;font-size:15px}
+.pbox .btn.big{width:100%;font-size:20px;padding:14px}
+.prow{display:flex;gap:8px;margin-top:10px}.prow .btn{flex:1}
+.score{margin:14px 0 4px;padding:10px 12px;border-radius:14px;background:rgba(0,0,0,.25);text-align:left}
+.score .sh{font-size:12px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);margin-bottom:6px}
+.score .sr{display:flex;justify-content:space-between;padding:5px 2px;font-size:16px;font-weight:700;border-top:1px solid rgba(255,255,255,.06)}
+.score .sr.me{color:var(--gold)}
+.score .sr b{font-family:'Archivo Black';font-size:18px}
+.autobar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 12px 8px;padding:10px 14px;border-radius:12px;background:linear-gradient(90deg,#3b2a7a,#5a2f8c);font-weight:800;font-size:15px}
+.keys{font-size:13px;color:#9fbfb2;text-align:center;padding:6px 0}
+.keys kbd{display:inline-block;min-width:20px;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.12);border-bottom:2px solid rgba(0,0,0,.4);font:800 12px Inter;color:#fff}
+em.off{font-style:normal;font-size:11px;font-weight:900;color:#ff8a8a;margin-left:6px;text-transform:uppercase}
+body:has(.pause) .fxword,body:has(.pause) .banner,body:has(.pause) #spot,body:has(.pause) .countdown{display:none!important}
+.gwrap .side{position:relative;z-index:61}
+@media (max-width:620px){
+  .opps,.opps.n1,.opps.n2,.opps.n3,.opps.n4{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;gap:8px;padding:8px 10px 4px}
+  .opps::-webkit-scrollbar{display:none}
+  .opps .opp{flex:0 0 84%;scroll-snap-align:start;min-width:0}
+  .opps.n1 .opp{flex-basis:100%}
+  .opp .ocash{display:inline-flex;margin:0 0 0 6px;padding:2px 8px;vertical-align:middle;gap:5px}
+  .opp .ocash .lbl{display:none}
+  .opp .ocash>b{font-size:19px}
+  .opp .ocash .bills{display:none}
+  .opp .nothing{display:none}
+  .opp .osets.big{--mw:74px;margin-top:6px}
+  .opp .oname{font-size:15px}
+}

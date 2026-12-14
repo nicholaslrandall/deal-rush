@@ -185,7 +185,7 @@ function homeHTML() {
   </div>`;
 }
 function lobbyHTML() {
-  const host = lobby.host === myId, url = location.origin + location.pathname + '?room=' + lobby.code;
+  const host = isHost(), url = location.origin + location.pathname + '?room=' + lobby.code;
   const nb = lobby.members.filter(m => m.bot).length;
   return `<div class="home"><div class="logo" style="font-size:34px">DEAL<span style="font-size:40px">RUSH</span></div>
     <div class="panel"><h3>Room code</h3><div class="code">${lobby.code}</div>
@@ -217,15 +217,16 @@ function gameHTML() {
   const mode = SIDE(), wide = mode !== 'none';
   let h = `<div class="gwrap ${mode}">${mode === 'two' ? `<aside class="side">${logPanel()}</aside>` : ''}<div class="game"><div class="opps n${opps.length}">${opps.map(o => `<div class="opp ${V.turn === o.id ? 'active' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="oname">${o.bot ? '🤖 ' : ''}${esc(o.name)}</div>
-      <div class="ometa"><span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span class="cash ${bump(o)}">$<b>${sum(o.bank)}M</b></span>${stars(o.complete.length)}</div>
-      <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:11px">No properties yet</span>'}</div>
-      <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
+      <div class="ometa"><span class="backs" title="Cards in hand (hidden)">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span>${stars(o.complete.length)}</div>
+      <div class="ocash ${bump(o)}"><span class="lbl">Bank</span><b>${sum(o.bank)}M</b><span class="bills">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="bill m${c.value}">${c.value}M</span>`).join('')}</span></div>
+      <div class="osets big">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false)).join('') || '<span class="nothing">No properties yet</span>'}</div>
     </div>`).join('')}</div>`;
   h += `<div class="status"><div class="turnpill ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? ` <span class="plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
     <div class="logline" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
     <button class="mute opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); if (!SFX.muted) SFX.play('tap'); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
     ${wide ? '' : `<button class="mute opt" aria-label="Turn log" ${on(() => { drawer = 'log'; render(); })}>📜</button>
     <button class="mute wide" aria-label="Chat" ${on(() => { drawer = 'chat'; render(); })}>💬 Chat<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></button>`}
+    ${V.winner ? '' : `<button class="mute opt" aria-label="Pause" title="Pause (P)" ${on(() => send({ t: lobby.paused ? 'resume' : 'pause' }))}>${lobby.paused ? '▶' : '⏸'}</button>`}
     <button class="mute" aria-label="Menu" ${on(showMenu)}>☰</button></div>`;
   h += `<div class="table">
     <div class="center"><div class="pile">${V.deckCount ? backHTML() : '<div class="empty"></div>'}<div>${V.deckCount} left</div></div>
@@ -249,10 +250,11 @@ function gameHTML() {
   const hand = sortHand ? V.hand.slice().sort((a, b) => handRank(a) - handRank(b)) : V.hand;
   const lastMsg = (lobby.chat || []).slice(-1)[0];
   const ticker = !wide && lastMsg ? `<div class="ticker" ${on(() => { drawer = 'chat'; render(); })}><span>💬</span><b>${esc(lastMsg.name)}</b><span class="tt">${esc(lastMsg.text)}</span><em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em><span class="open">Chat ›</span></div>` : '';
-  h += `<div class="handwrap">${ticker}${bar}<div class="handbar"><span class="lbl">Your hand · ${V.hand.length}</span>
+  const meM = lobby.members.find(m => m.id === myId), autoBar = meM && meM.auto ? `<div class="autobar">🤖 A bot is playing for you <button class="btn small primary" ${on(() => send({ t: 'reclaim' }))}>Take back control</button></div>` : '';
+  h += `<div class="handwrap">${autoBar}${ticker}${bar}<div class="handbar"><span class="lbl">Your hand · ${V.hand.length}</span>
     <button class="btn small ghost" ${on(() => { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); })}>${sortHand ? 'Sorted ✓' : 'Sort'}</button>
     ${canPlay ? `<button class="btn small primary" ${on(endTurn)}>End turn${V.playsLeft ? ` · ${V.playsLeft} left` : ''}</button>` : ''}</div>
-    <div class="hand ${canPlay ? "" : "dim"}" style="--n:${Math.max(hand.length, 5)}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div></div></div>`;
+    <div class="hand ${canPlay ? "" : "dim"}" style="--n:${Math.max(hand.length, 2)}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div></div></div>`;
   h += (mode === 'two' ? `<aside class="side">${chatPanel()}</aside>` : mode === 'one' ? `<aside class="side">${tabsPanel()}</aside>` : '') + '</div>' + drawerHTML() + promptHTML(me);
   return h;
 }
@@ -266,12 +268,26 @@ function whoPanel(id, label) {
     <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
     <button class="who-more" ${on(() => showPlayer(o))}>See all their cards ›</button></div>`;
 }
+function isHost() { const me = lobby.members.find(m => m.id === myId); return lobby.host === myId || (lobby.hostOffline && me && !me.bot); }
+function scoreHTML() {
+  if (!lobby.games) return '';
+  const rows = lobby.members.map(m => [m, lobby.wins[m.id] || 0]).sort((a, b) => b[1] - a[1]);
+  return `<div class="score"><div class="sh">🏆 Scoreboard · ${lobby.games} game${lobby.games > 1 ? 's' : ''}</div>${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)}</span><b>${n}</b></div>`).join('')}</div>`;
+}
+function pauseHTML() {
+  const p = lobby.paused; if (!p || !V || V.winner) return '';
+  return `<div class="pause"><div class="pbox"><div class="pic">⏸</div><h2>Paused</h2><div class="sub">${esc(p.by)} paused the game${p.left ? ` · ${Math.ceil(p.left / 1000)}s left on the clock` : ''}</div>
+    <button class="btn primary big" ${on(() => send({ t: 'resume' }))}>▶ Resume</button>
+    <div class="prow"><button class="btn" ${on(showMenu)}>☰ Menu</button>${WIDE() ? "" : `<button class="btn" ${on(() => { drawer = "chat"; render(); })}>💬 Chat</button>`}</div>
+    ${scoreHTML()}</div></div>`;
+}
 function promptHTML(me) {
+  if (lobby.paused && !V.winner) return pauseHTML();
   const pd = V.pending;
   if (V.winner) {
-    const host = lobby.host === myId, w = V.winner === myId;
+    const host = isHost(), w = V.winner === myId;
     return `<div class="prompt"><div class="sheet winner"><div class="trophy">${w ? '🏆' : '🎲'}</div><h2>${w ? 'You win!' : esc(nameOf(V.winner)) + ' wins!'}</h2>
-      <div class="sub">Three complete property sets.</div><div class="opts">
+      <div class="sub">Three complete property sets.</div>${scoreHTML()}<div class="opts">
       ${host ? `<button class="opt primary" ${on(() => send({ t: 'rematch' }))}>Play again</button><button class="opt" ${on(() => send({ t: 'lobby' }))}>Back to lobby</button>` : '<div class="hint">Waiting for the host…</div>'}
       <button class="opt" ${on(leave)}>Leave</button></div></div></div>`;
   }
@@ -464,7 +480,7 @@ function shock(x, y, cls) {
   }
 }
 function drawAnim(n, pid) {
-  const from = document.querySelector('.center .pile'), to = pid === myId ? document.querySelector('.hand') : pidEl(pid, 'sets');
+  const from = document.querySelector('.center .pile'), to = pid === myId ? document.querySelector('.hand') : (document.querySelector(`.opp[data-pid="${pid}"] .backs`) || pidEl(pid, 'sets'));
   if (!from || !to) return;
   const [x0, y0] = center(from), r = to.getBoundingClientRect(), x1 = r.left + r.width / 2, y1 = r.top + Math.min(r.height / 2, 70);
   for (let i = 0; i < n; i++) {
@@ -591,16 +607,21 @@ function settingsHTML(host) {
     ${row('Bot speed', 'speed', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['fast', 'Fast']])}</div>`;
 }
 function showMenu() {
-  const host = lobby.host === myId;
+  const host = isHost();
   openModal(() => `<h2>Menu</h2><div class="sub">Room ${esc(lobby.code)} · Turn ${V.turnNo || 1}</div>
     ${settingsHTML(host).replace('class="panel"', 'class="panel flat"')}
+    ${scoreHTML()}
     <div class="opts" style="margin-top:12px">
+      ${V && !V.winner ? (lobby.paused ? `<button class="opt primary" ${on(() => { closeModal(); send({ t: 'resume' }); })}>▶ Resume game</button>` : `<button class="opt primary" ${on(() => { closeModal(); send({ t: 'pause' }); })}>⏸ Pause game</button>`) : ''}
+      ${host && V && !V.winner ? lobby.members.filter(m => !m.bot && m.id !== myId).map(m => `<button class="opt" ${on(() => { closeModal(); confirmSheet(`Let a bot play for ${m.name}?`, `${m.online ? 'They are still connected. ' : 'They look disconnected. '}They can take back control any time.`, 'Hand to bot', () => send({ t: 'autoplay', id: m.id })); })}>🤖 Let a bot play for ${esc(m.name)}${m.online ? '' : ' <em class="off">offline</em>'}</button>`).join('') : ''}
       <button class="opt" ${on(() => { closeModal(); showLog(); })}>📜 Turn log</button>
       <button class="opt" ${on(() => { closeModal(); showRules(); })}>❓ How to play</button>
       <button class="opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); closeModal(); render(); })}>${SFX.muted ? '🔊 Turn sound on' : '🔇 Mute sound'}</button>
       <button class="opt" ${on(() => { closeModal(); shareLink(location.origin + location.pathname + '?room=' + lobby.code); })}>🔗 Share room link</button>
       ${host ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Restart the game?', 'Everyone gets a fresh deal. The current game is lost.', 'Restart game', () => send({ t: 'rematch' })); })}>🔄 Restart game</button>
       <button class="opt" ${on(() => { closeModal(); confirmSheet('Back to lobby?', 'Ends this game so you can change players or bots.', 'Back to lobby', () => send({ t: 'lobby' })); })}>🏠 Back to lobby</button>` : ''}
+      ${host && lobby.games ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Reset the scoreboard?', 'Win counts go back to zero.', 'Reset scores', () => send({ t: 'resetScores' })); })}>🧹 Reset scoreboard</button>` : ''}
+      ${innerWidth >= 860 ? `<div class="keys"><b>Shortcuts</b> <kbd>P</kbd> pause · <kbd>E</kbd> end turn · <kbd>S</kbd> sort · <kbd>C</kbd> chat · <kbd>M</kbd> mute · <kbd>Esc</kbd> close</div>` : ''}
       <button class="opt danger" ${on(() => { closeModal(); confirmSheet('Leave the game?', 'You can rejoin from the same device with the room link.', 'Leave', leave); })}>🚪 Leave game</button>
       <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Close</button></div>`);
 }
@@ -810,3 +831,16 @@ function bubble(pid, text) {
   if (pid === myId) b.classList.add('up');
   document.body.appendChild(b); setTimeout(() => b.remove(), 3400);
 }
+
+// ---------- keyboard shortcuts (desktop) ----------
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'escape') { if ($('#modal').classList.contains('open')) closeModal(); else if (drawer) { drawer = null; render(); } return; }
+  if (!V || !lobby) return;
+  if (k === 'p' && !V.winner) send({ t: lobby.paused ? 'resume' : 'pause' });
+  else if (k === 'e' && V.turn === myId && V.phase === 'play' && !V.pending && !lobby.paused) endTurn();
+  else if (k === 's') { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); }
+  else if (k === 'm') { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); toast(SFX.muted ? 'Sound off' : 'Sound on'); }
+  else if (k === 'c') { e.preventDefault(); if (!WIDE()) { drawer = 'chat'; render(); } else if (SIDE() === 'one') { sideTab = 'chat'; render(); } const ci = document.getElementById('chatin'); if (ci) ci.focus(); }
+});

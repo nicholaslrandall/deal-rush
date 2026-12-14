@@ -28,16 +28,21 @@ function addBot(room) {
   room.members.push({ id: id(), name, bot: true });
 }
 const SPEED = { relaxed: 2600, normal: 1800, fast: 1000 };
-function roomInfo(room) { return { code: room.code, host: room.host, settings: room.settings, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, online: m.bot || !!(m.ws && m.ws.readyState === 1) })) }; }
+const online = m => !!(m.ws && m.ws.readyState === 1);
+function hostOffline(room) { const h = room.members.find(m => m.id === room.host); return !h || !online(h); }
+function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, wins: room.wins || {}, games: room.games || 0, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
 function broadcast(room) {
-  armClock(room);
+  const g = room.game;
+  if (g && g.phase === 'over' && !g.counted && g.winner) { g.counted = true; room.wins = room.wins || {}; room.wins[g.winner] = (room.wins[g.winner] || 0) + 1; room.games = (room.games || 0) + 1; room.paused = null; }
+  if (room.paused) { clearTimeout(room.timer); room.timer = null; clearTimeout(room.clock); room.clock = null; room.deadline = null; }
+  else armClock(room);
   const info = roomInfo(room), now = Date.now();
-  for (const m of room.members) if (!m.bot && m.ws && m.ws.readyState === 1)
+  for (const m of room.members) if (m.ws && m.ws.readyState === 1)
     m.ws.send(JSON.stringify({ t: 'state', now, room: info, game: room.game ? { ...room.game.view(m.id), deadline: room.deadline || null } : null }));
   scheduleBots(room);
 }
 function scheduleBots(room) {
-  const g = room.game; if (!g || room.timer || g.phase === 'over') return;
+  const g = room.game; if (!g || room.timer || g.phase === 'over' || room.paused) return;
   const who = room.members.find(m => m.id === g.needs());
   if (!who || !who.bot) return;
   room.timer = setTimeout(() => {
@@ -67,11 +72,12 @@ function armClock(room) {
   if (!who || who.bot) return clearClock(room);
   const pd = g.pending, key = [g.turnNo, needs, g.phase, g.seq || 0, g.playsLeft, g.P(needs).hand.length, pd ? pd.uid + pd.stage + pd.idx + pd.responder : ''].join('|');
   if (key === room.clockKey) return;
-  clearTimeout(room.clock); room.clockKey = key; room.deadline = Date.now() + secs * 1000;
-  room.clock = setTimeout(() => timeout(room, g, who, key), secs * 1000 + 300);
+  const ms = room.resumeMs || secs * 1000; room.resumeMs = null;
+  clearTimeout(room.clock); room.clockKey = key; room.deadline = Date.now() + ms;
+  room.clock = setTimeout(() => timeout(room, g, who, key), ms + 300);
 }
 function timeout(room, g, who, key) {
-  if (room.game !== g || room.clockKey !== key || g.phase === 'over') return;
+  if (room.game !== g || room.clockKey !== key || g.phase === 'over' || room.paused) return;
   const pd = g.pending, p = g.P(who.id);
   g.say(`⏱ ${who.name} ran out of time`, 'big');
   if (pd && pd.stage === 'pay') g.act(who.id, { type: 'pay', cards: choosePay(g, p, pd.amount) });
@@ -96,7 +102,8 @@ function botTalk(room, g, who, before) {
   const lp = g.lastPlay; if (!lp || lp.seq === before || lp.by !== who.id) return;
   const lines = TAUNTS[lp.card.action]; if (lines && Math.random() < .45) chat(room, who, lines[Math.floor(Math.random() * lines.length)]);
 }
-function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot }))); }
+function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.paused = null;
+  for (const m of room.members) if (m.auto) { m.bot = false; m.auto = false; } room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot }))); }
 
 const wss = new WebSocketServer({ server, path: '/ws' });
 wss.on('connection', ws => {
@@ -124,7 +131,8 @@ wss.on('connection', ws => {
       return broadcast(room);
     }
     if (!room || !me) return;
-    const host = room.host === me.id, lobby = !room.game;
+    const host = room.host === me.id || (hostOffline(room) && !me.bot), lobby = !room.game;
+    if (host && room.host !== me.id && hostOffline(room)) room.host = me.id; // host left: next player takes over
     if (m.t === 'addBot' && host && lobby && room.members.length < 5) { addBot(room); return broadcast(room); }
     if (m.t === 'removeBot' && host && lobby) { const i = room.members.map(x => x.bot).lastIndexOf(true); if (i >= 0) room.members.splice(i, 1); return broadcast(room); }
     if (m.t === 'kick' && host && lobby) { room.members = room.members.filter(x => x.id !== m.id || x.id === me.id); return broadcast(room); }
@@ -135,9 +143,24 @@ wss.on('connection', ws => {
       if (SPEED[m.speed]) room.settings.speed = m.speed;
       room.clockKey = null; return broadcast(room);
     }
-    if (m.t === 'lobby' && host && room.game) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.game = null; return broadcast(room); }
+    if (m.t === 'lobby' && host && room.game) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.paused = null; room.game = null;
+      for (const x of room.members) if (x.auto) { x.bot = false; x.auto = false; } return broadcast(room); }
+    if (m.t === 'pause' && room.game && room.game.phase !== 'over' && !room.paused) {
+      room.paused = { by: me.name, left: room.deadline ? Math.max(3000, room.deadline - Date.now()) : 0 };
+      room.game.say(`⏸ ${me.name} paused the game`, 'big'); return broadcast(room);
+    }
+    if (m.t === 'resume' && room.paused) {
+      room.resumeMs = room.paused.left || null; room.clockKey = null; room.paused = null;
+      room.game.say(`▶️ ${me.name} resumed the game`, 'big'); return broadcast(room);
+    }
+    if (m.t === 'autoplay' && room.game && host) { // a bot plays for someone who dropped out
+      const t = room.members.find(x => x.id === m.id && !x.bot); if (!t) return;
+      t.bot = true; t.auto = true; room.game.say(`🤖 A bot is now playing for ${t.name}`, 'big'); return broadcast(room);
+    }
+    if (m.t === 'reclaim' && me.auto) { me.bot = false; me.auto = false; room.game && room.game.say(`🙋 ${me.name} is back in control`, 'big'); clearTimeout(room.timer); room.timer = null; return broadcast(room); }
+    if (m.t === 'resetScores' && host) { room.wins = {}; room.games = 0; return broadcast(room); }
     if (m.t === 'chat') { const text = String(m.text || '').trim().slice(0, 160); if (!text) return; chat(room, me, text); return broadcast(room); }
-    if (m.t === 'act' && room.game) { const e = room.game.act(me.id, m.move); if (e) err(e); return broadcast(room); }
+    if (m.t === 'act' && room.game) { if (room.paused) return err('Game is paused'); if (me.bot) return err('A bot is playing for you. Take back control first.'); const e = room.game.act(me.id, m.move); if (e) err(e); return broadcast(room); }
   });
   ws.on('close', () => { if (room) broadcast(room); });
 });
