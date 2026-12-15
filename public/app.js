@@ -37,7 +37,7 @@ try { const s = JSON.parse(localStorage.getItem('dr_session')), live = sessionSt
 if (askResume && roomParam) { const s = JSON.parse(localStorage.getItem('dr_session')); if (s.code === roomParam) { roomParam = ''; history.replaceState(null, '', location.pathname); } }
 
 // ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
-const NXQ = new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.vercel.app';
+const NXQ = new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.com';
 let startMode = ['bots', 'create'].includes(NXQ.get('mode')) ? NXQ.get('mode') : null, nxCard = S.get('dr_card');
 const LEARN = NXQ.get('mode') === 'learn' && !roomParam; // offline "Learn to play" tutorial
 const LEVELS = [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], levelName = d => (LEVELS.find(x => x[0] === d) || [, 'Normal'])[1];
