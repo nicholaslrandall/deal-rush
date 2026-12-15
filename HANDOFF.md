@@ -2,6 +2,9 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-15 · Claude (IN PROGRESS)
+- **State:** mid-task. Targeted UI fixes from Astra's QA pass. Please don't start other UI work here until this entry is replaced.
+
 ## 2026-12-15 · Claude (mobile UI polish)
 - **State:** live and working.
 - **Changed (all in `public/table.css`, plus the viewport tag):**
