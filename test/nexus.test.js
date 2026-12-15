@@ -13,7 +13,7 @@ setTimeout(() => { console.error('timed out'); done(1); }, 120000);
   // sign in on the nexus and get a link token + card, like the hub's Play button does
   const login = await fetch('http://localhost:3199/api/auth/google?as=Tester', { redirect: 'manual' });
   const cookie = login.headers.get('set-cookie').split(';')[0];
-  const me = (await (await fetch('http://localhost:3199/api/me', { headers: { cookie } })).json()).user;
+  const me = (await (await fetch('http://localhost:3199/api/me', { method:'POST', body:JSON.stringify({name:'Tester'}), headers: { cookie, 'Content-Type':'application/json' } })).json()).user;
   const card = await (await fetch('http://localhost:3199/api/card?t=' + encodeURIComponent(me.linkToken))).json();
 
   const ws = new WebSocket('ws://localhost:3198/ws');

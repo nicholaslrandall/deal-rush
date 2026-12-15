@@ -47,7 +47,7 @@ let botDiff = LEVELS.some(x => x[0] === S.get('dr_diff')) ? S.get('dr_diff') : '
   if (hub && /^https?:\/\/[^/]+$/.test(hub)) S.set('dr_hub', hub);
   if (d && LEVELS.some(x => x[0] === d)) { botDiff = d; S.set('dr_diff', d); }
   if (t && hub && /^https?:\/\/[^/]+$/.test(hub)) { S.set('dr_nx', { t, hub }); if (nm) S.set('dr_name', nm.slice(0, 16)); }
-  if (t || startMode || NXQ.get('mode') === 'bots') history.replaceState(null, '', location.pathname + (roomParam ? '?room=' + roomParam : ''));
+  if (t || startMode || ['bots','menu'].includes(NXQ.get('mode'))) history.replaceState(null, '', location.pathname + (roomParam ? '?room=' + roomParam : ''));
 })();
 // back to the hub: the nxhub we were sent from, else the public hub
 const hubUrl = () => ((S.get('dr_nx') || {}).hub || S.get('dr_hub') || NEXUS_HUB) + '/';

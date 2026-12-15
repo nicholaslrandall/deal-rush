@@ -2,6 +2,12 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-15 · Astra (game menus and ranked XP)
+
+Explicit menu link avoids instant reconnect from Nexus. Reports include per-seat bot difficulty.
+
+Local rollback tag pre-ranked-20261215. Local mobile menu tests passed. Next check real Google sign-in and cross-device ranking.
+
 ## 2026-12-15 · Astra (card tables and mobile)
 
 Nexus bot links open setup and tutorial before any game starts. Added Nexus friends, parked solo restore, live forfeit handling and payment layout fixes. Create lobby still creates a room.
