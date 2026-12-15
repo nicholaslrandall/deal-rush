@@ -9,6 +9,10 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 const server = http.createServer((req, res) => {
   let f = decodeURIComponent(req.url.split('?')[0]); if (f === '/') f = '/index.html';
+  if (f === '/healthz') { // the hub pings this to wake the server before anyone clicks Play
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+    return res.end('{"ok":true}');
+  }
   if (f === '/engine.js') { // the rules engine, for the offline "Learn to play" tutorial
     res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' });
     return res.end(`window.DR_ENGINE=(function(module){${ENGINE_SRC}\nreturn module.exports})({exports:{}});`);
