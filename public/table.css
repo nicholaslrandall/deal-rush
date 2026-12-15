@@ -374,3 +374,53 @@
 /* resume prompt */
 .panel.resume.ask { display: flex; flex-direction: column; gap: 10px; }
 .panel.resume.ask .btn { width: 100%; }
+
+/* ---------- seat names: the name shrinks, the set stars and level tag never get cut off ---------- */
+.t-who b .t-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-who b > :not(.t-nm) { flex: none; }
+.t-pips2 { display: none; }
+@media (max-width: 859px) {
+  .t-seat .t-who b { display: flex; overflow: visible; gap: 4px; }
+  .t-seat .t-who b .dtag { margin-left: 0; padding: 2px 4px; font-size: 9px; }
+  .t-seat .t-who b .t-pips { display: none; }
+  .t-seat .t-who .t-pips2 { display: inline-flex; margin-left: 2px; }
+  .t-seat .t-cash .lbl { font-size: 9px; }
+}
+@media (max-width: 859px) {
+  /* last move: two short lines instead of one line cut after a few letters */
+  .t-last { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 11.5px; line-height: 1.25; }
+}
+@media (max-width: 859px) {
+  /* long names: the turn pill gives way so the last move stays readable */
+  .t-turn { flex: 0 1 auto; min-width: 0; max-width: 52%; }
+  .t-tn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t-plays { flex: none; }
+  .t-last { min-width: 64px; }
+  /* seat: the level tag lives in the player sheet on phones, so the name gets the room */
+  .t-seat .t-who b .dtag { display: none; }
+  .t-seat .t-who > span { overflow: hidden; }
+}
+/* crowded seats (4 opponents on a laptop): smaller chips so they stay inside the seat */
+@media (min-width: 860px) {
+  .t-seat.chips.dense .t-chips { gap: 4px; margin-top: 6px; }
+  .t-seat.chips.dense .t-chip { font-size: 11.5px; padding: 2px 2px 2px 6px; gap: 4px; }
+  .t-seat.chips.dense .t-chip b { font-size: 11.5px; padding: 2px 4px 1px; }
+  .t-seat.chips.dense2 .t-chips { gap: 3px; margin-top: 4px; }
+  .t-seat.chips.dense2 .t-chip { font-size: 10.5px; padding: 1px 1px 1px 4px; gap: 3px; border-radius: 6px; }
+  .t-seat.chips.dense2 .t-chip b { font-size: 10.5px; padding: 1px 3px 0; }
+  .t-seat.chips.dense2 .t-head .t-av { width: 30px; height: 30px; }
+  .t-seat.chips.dense2 .t-cash { padding: 3px 9px 4px; }
+  .t-seat.chips.dense2 .t-cash b { font-size: 22px; }
+}
+@media (max-width: 859px) {
+  .t-seat .t-who .t-pips2 { display: inline; margin-left: 4px; font: 800 11px/1 Inter; color: rgba(255, 255, 255, .5); }
+  .t-seat .t-who .t-pips2.on { color: #ffcf3f; }
+  .t-seat.dense .t-chips { gap: 2px; margin-top: 4px; }
+  .t-seat.dense .t-chip { font-size: 10px; padding: 1px 1px 1px 4px; gap: 2px; }
+  .t-seat.dense .t-chip b { font-size: 10px; padding: 1px 3px 0; }
+  .tb > .t-seats { min-height: min-content; } /* opponents never get squashed; my area gives way first */
+}
+@media (max-width: 859px) { .t-seat .t-who .t-pips2 { order: -1; margin: 0 2px 0 0; } }
+.t-ih2 { display: none; }
+@media (max-width: 859px) { .t-seat .t-ih { display: none; } .t-seat .t-ih2 { display: inline; } .t-seat .t-who > span { gap: 0; } .t-seat .t-who .t-pips2 { margin-right: 6px; } }
+@media (max-width: 859px) { .t-seat .t-who > span { font-size: 10.5px; } .t-seat .t-who .t-pips2 { margin-right: 4px; font-size: 10.5px; } .t-seat .t-head { gap: 5px; } }

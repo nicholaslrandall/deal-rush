@@ -32,6 +32,8 @@ let roomParam = (new URLSearchParams(location.search).get('room') || '').toUpper
 // A saved game is never resumed on its own when the page opens: the player picks Rejoin or Start new.
 // (Reconnecting after a dropped connection, while the game is on screen, still happens automatically.)
 let askResume = (() => { try { const s = JSON.parse(localStorage.getItem('dr_session')); return !!(s && s.code); } catch { return false; } })(), inGame = false;
+// A refresh of the tab you were playing in (same tab, same room) reconnects straight away; only old links and new tabs ask.
+try { const s = JSON.parse(localStorage.getItem('dr_session')), live = sessionStorage.getItem('dr_live'); if (s && s.code && live === s.code && (!roomParam || roomParam === s.code) && !/mode=/.test(location.search)) { askResume = false; inGame = true; roomParam = ''; } } catch { }
 if (askResume && roomParam) { const s = JSON.parse(localStorage.getItem('dr_session')); if (s.code === roomParam) { roomParam = ''; history.replaceState(null, '', location.pathname); } }
 
 // ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
@@ -101,7 +103,7 @@ function send(m) {
 const move = m => send({ t: 'act', move: m });
 let lastSig = '', restoring = false;
 function handle(m) {
-  if (m.t === 'joined') { restoring = false; askResume = false; inGame = true; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); history.replaceState(null, '', '?room=' + m.code); }
+  if (m.t === 'joined') { restoring = false; askResume = false; inGame = true; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); try { sessionStorage.setItem('dr_live', m.code); } catch { } history.replaceState(null, '', '?room=' + m.code); }
   else if (m.t === 'state') {
     if (m.snap && lobby !== undefined) { try { localStorage.setItem('dr_snap', JSON.stringify({ code: m.room.code, snap: m.snap })); } catch {} }
     const wasTurn = V && V.needs === myId;
@@ -225,11 +227,21 @@ function fitAll() {
   const small = innerWidth < 860;
   document.querySelectorAll('.t-sets.fit').forEach(b => {
     const mine = b.classList.contains('mine');
-    if (small && !mine) return; // phones show set chips for opponents
+    if (small && !mine) { // phones show set chips for opponents: shrink them if a crowded seat would spill over
+      const seat = b.closest('.t-seat'), ch = seat && seat.querySelector('.t-chips'); if (!ch) return;
+      seat.classList.remove('dense', 'dense2');
+      const over = () => ch.getBoundingClientRect().bottom > seat.getBoundingClientRect().bottom + 1;
+      if (over()) { seat.classList.add('dense'); if (over()) seat.classList.add('dense2'); }
+      return;
+    }
     const seat = !mine && b.closest('.t-seat');
     if (seat) { // too little room for readable cards: show set chips instead
-      seat.classList.remove('chips');
-      if ((fitBox(b, b.clientHeight - 12, .27, 112, 40) || 99) < 46) seat.classList.add('chips');
+      seat.classList.remove('chips', 'dense', 'dense2');
+      if ((fitBox(b, b.clientHeight - 12, .27, 112, 40) || 99) < 46) {
+        seat.classList.add('chips'); // still too tall? shrink the chips until they fit inside the seat
+        const ch = seat.querySelector('.t-chips'), over = () => ch.getBoundingClientRect().bottom > seat.getBoundingClientRect().bottom - 4;
+        if (ch && over()) { seat.classList.add('dense'); if (over()) seat.classList.add('dense2'); }
+      }
       return;
     }
     fitBox(b, b.clientHeight - 12, mine ? .31 : .27, mine ? (small ? 96 : 120) : 112, small ? 30 : 40);
@@ -345,7 +357,7 @@ function gameHTML() {
   // ---- top bar ----
   let h = `<div class="t-wrap ${mode}"><div class="tb">
   <header class="t-top">
-    <div class="t-turn ${myTurn ? 'me' : ''}">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}${V.phase === 'play' ? `<span class="t-plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
+    <div class="t-turn ${myTurn ? 'me' : ''}"><span class="t-tn">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}</span>${V.phase === 'play' ? `<span class="t-plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
     <div class="t-last" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
     <div class="t-icons">
       <button class="t-tog ${panelOn ? 'on' : ''}" role="switch" aria-checked="${panelOn}" aria-label="Chat and turn log" title="Chat & turn log: ${panelOn ? 'on' : 'off'} (C)" ${on(() => setPanel(!panelOn))}><span class="tl">💬</span><span class="sw"><i></i></span>${panelOn ? '' : `<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em>`}</button>
@@ -359,7 +371,7 @@ function gameHTML() {
   h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="t-head">
         <div class="t-av">${face(o.id, o.bot ? '🤖' : esc(o.name[0].toUpperCase()))}</div>
-        <div class="t-who"><b>${esc(o.name)} ${lvTag(o.id)}${diffTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount} in hand</span></div>
+        <div class="t-who"><b><span class="t-nm">${esc(o.name)}</span> ${lvTag(o.id)}${diffTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount}<span class="t-ih">&nbsp;in hand</span><span class="t-ih2">&nbsp;cards</span><span class="t-pips2 ${o.complete.length ? 'on' : ''}">★${o.complete.length}/3</span></span></div>
         ${bills(o)}${plaque(o)}
       </div>
       <div class="t-sets fit" data-sets>${setsOf(o) || '<div class="t-empty">No properties yet</div>'}</div>
@@ -439,7 +451,7 @@ function promptHTML(me) {
   if (V.winner) {
     const host = isHost(), w = V.winner === myId;
     return `<div class="prompt"><div class="sheet winner"><div class="trophy">${w ? '🏆' : '🎲'}</div><h2>${w ? 'You win!' : esc(nameOf(V.winner)) + ' wins!'}</h2>
-      <div class="sub">Three complete property sets.</div>${scoreHTML()}<div class="opts">
+      <div class="sub">${V.players.some(p => p.id === V.winner && p.complete.length >= 3) ? 'Three complete property sets.' : 'The deck locked up, so most full sets and table value wins.'}</div>${scoreHTML()}<div class="opts">
       ${host ? `<button class="opt primary" ${on(() => send({ t: 'rematch' }))}>Play again</button><button class="opt" ${on(() => send({ t: 'lobby' }))}>Back to lobby</button>` : '<div class="hint">Waiting for the host…</div>'}
       <button class="opt" ${on(leave)}>Leave</button><a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a></div></div></div>`;
   }

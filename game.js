@@ -64,7 +64,15 @@ class Game {
       p.hand.push(this.deck.pop());
     }
   }
-  startTurn() { this.turnNo = (this.turnNo || 0) + 1; const p = this.cur; this.draw(p, p.hand.length ? 2 : 5); this.playsLeft = 3; this.phase = 'play'; this.say(`${p.name}'s turn`, 'turn'); }
+  // Stalemate guard: real games end in ~8 rounds (max ~25 in 2,000 bot sims). If the cards lock up on
+  // the table and nobody can finish, end after 60 rounds: most full sets wins, then most money on the table.
+  stalemate() {
+    const score = p => this.completeColors(p).length * 1000 + this.worth(p);
+    const best = this.players.slice().sort((a, b) => score(b) - score(a))[0];
+    this.winner = best.id; this.phase = 'over'; this.pending = null;
+    this.say(`⏱️ The deck locked up after 60 rounds — ${best.name} wins on full sets and table value!`, 'big');
+  }
+  startTurn() { if ((this.turnNo || 0) >= 60 * this.players.length) return this.stalemate(); this.turnNo = (this.turnNo || 0) + 1; const p = this.cur; this.draw(p, p.hand.length ? 2 : 5); this.playsLeft = 3; this.phase = 'play'; this.say(`${p.name}'s turn`, 'turn'); }
   group(p, c) { return p.sets[c] || (p.sets[c] = { cards: [], house: null, hotel: null }); }
   complete(p, c) { const g = p.sets[c]; return !!g && g.cards.length >= COLORS[c].size && g.cards.some(x => !x.any); }
   completeColors(p) { return ALL.filter(c => this.complete(p, c)); }
@@ -177,7 +185,8 @@ class Game {
       return this.startPending('pay', p, card.any ? [opp.id] : others, { amount, reason: 'rent' });
     }
     switch (card.action) {
-      case 'passgo': this.spend(p, card); this.draw(p, 2); this.say(`${p.name} played Payday and drew 2`); return this.after();
+      case 'passgo': this.show(p, card, 'play'); this.takeHand(p, card.id); this.playsLeft--; this.draw(p, 2); this.discard.push(card); // draw first so Payday can't redraw itself
+        this.say(`${p.name} played Payday and drew 2`); return this.after();
       case 'birthday': this.spend(p, card); this.say(`${p.name} threw a Party — everyone pays 2M`); return this.startPending('pay', p, others, { amount: 2, reason: 'party' });
       case 'debt':
         if (!okOpp) return 'Pick a player';
