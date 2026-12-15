@@ -1196,7 +1196,7 @@ if (LEARN) setInterval(() => {
 // ---------- full-size card preview: hover on desktop, press and hold on phones ----------
 (() => {
   const z = document.createElement('div'); z.id = 'zoom'; document.body.appendChild(z);
-  let curId = null, anchor = null, last = null, holdT = null, held = false;
+  let curId = null, anchor = null, last = null, press = null, suppressTap = false;
   const extra = c => {
     if (!V || c.type !== 'rent') return '';
     const me = V.players.find(p => p.id === myId), cols = c.any ? ORDER.filter(col => me.sets[col]) : c.colors;
@@ -1228,20 +1228,69 @@ if (LEARN) setInterval(() => {
   document.addEventListener('pointerleave', hide);
   // after a redraw the card under the mouse is a new element: re-point the preview at it
   new MutationObserver(() => {
-    if (!curId || !last) return;
+    // A server update replaces the entire hand, including the original touch target.
+    if (press && !press.card.isConnected) { finish(true); return; }
+    if (!curId || !last || press) return;
     const el = document.elementFromPoint(last[0], last[1]), t = el && el.closest('[data-cid]');
     t ? show(t) : hide();
   }).observe(document.getElementById('app'), { childList: true });
-  // touch: hold 350ms to preview, release to close; the tap that follows is swallowed
-  document.addEventListener('touchstart', e => {
-    const t = target(e); clearTimeout(holdT); held = false; if (!t) return;
-    const p = e.touches[0], sx = p.clientX, sy = p.clientY;
-    holdT = setTimeout(() => { held = true; show(t); if (navigator.vibrate) navigator.vibrate(10); }, 350);
-    const mv = ev => { const q = ev.touches[0]; if (Math.hypot(q.clientX - sx, q.clientY - sy) > 10) { clearTimeout(holdT); document.removeEventListener('touchmove', mv); } };
-    document.addEventListener('touchmove', mv, { passive: true });
-  }, { passive: true });
-  document.addEventListener('touchend', () => { clearTimeout(holdT); if (held) setTimeout(hide, 0); }, { passive: true });
-  document.addEventListener('click', e => { if (held) { held = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  // A quick tap still plays. Slide along either row or pause to inspect.
+  function finish(cancelled = false) {
+    if (press) {
+      clearTimeout(press.timer);
+      suppressTap = cancelled || press.preview;
+      press.card.classList.remove('inspecting');
+      press = null;
+    }
+    hide();
+  }
+  function inspect(card) {
+    if (!card.isConnected) return finish(true);
+    clearTimeout(press.timer);
+    press.card.classList.remove('inspecting');
+    press.card = card;
+    press.preview = true;
+    card.classList.add('inspecting');
+    show(card);
+    if (press.hand) {
+      // Keep the enlarged card still and above both rows as the finger moves.
+      const top = press.hand.getBoundingClientRect().top;
+      z.style.transform = 'translate(' + Math.round((innerWidth - z.offsetWidth) / 2) +
+        'px,' + Math.max(6, Math.round(top - z.offsetHeight - 6)) + 'px)';
+    }
+  }
+  document.addEventListener('pointerdown', e => {
+    if (press) { finish(true); return; }
+    suppressTap = false;
+    if (e.pointerType !== 'touch' || !e.isPrimary) return;
+    last = null;
+    const card = target(e);
+    if (!card) return;
+    press = { id: e.pointerId, card, hand: card.closest('.t-held'), x: e.clientX, y: e.clientY,
+      timer: setTimeout(() => inspect(card), 240), preview: false };
+  }, true);
+  document.addEventListener('pointermove', e => {
+    if (!press || press.id !== e.pointerId) return;
+    const dx = Math.abs(e.clientX - press.x), dy = Math.abs(e.clientY - press.y);
+    if (!press.preview && Math.max(dx, dy) < 8) return;
+    if (!press.hand || (!press.preview && dy > dx)) return finish(true);
+    const card = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-cid]');
+    if (card && press.hand.contains(card) && (!press.preview || card !== press.card)) inspect(card);
+    else if (!card || !press.hand.contains(card)) finish(true);
+  }, true);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    document.addEventListener(type, e => {
+      if (press && press.id === e.pointerId) finish(type !== 'pointerup');
+    }, true);
+  }
+  for (const type of ['blur', 'pagehide', 'resize']) window.addEventListener(type, () => finish(true));
+  document.addEventListener('visibilitychange', () => finish(true));
+  document.addEventListener('click', e => {
+    if (!suppressTap || !e.detail) return;
+    suppressTap = false;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  }, true);
   document.addEventListener('contextmenu', e => { if (target(e)) e.preventDefault(); });
   addEventListener('scroll', () => anchor && place(), true);
 })();

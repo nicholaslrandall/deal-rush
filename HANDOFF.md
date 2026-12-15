@@ -2,7 +2,13 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
-## 2026-12-15 · Claude (IN PROGRESS)
+## 2026-12-15 · Astra (production release)
+- Release from main. Pre-release code saved under local tag before-astra-20261215-1315 and in ../Astra-QA/live-before/.
+- Touch previews follow horizontal slides and clear on redraw, cancellation, release or loss of focus. Increased contrast on floating controls and added glass to menu sheets. Verified quick taps, preview, cancellation, redraw and bot interruption in muted touch Chrome.
+- Isolated each hand card to prevent lower cash badges covering Nope! and Collect. Reproduced and checked the fix at 375/390/393/430px.
+- Next: test on physical iPhone Safari and review remaining Claude QA items. No active editing.
+
+## 2026-12-15 · Claude (interrupted, superseded by Astra above)
 - **State:** mid-task. Targeted UI fixes from Astra's QA pass. Please don't start other UI work here until this entry is replaced.
 
 ## 2026-12-15 · Claude (mobile UI polish)
