@@ -2,6 +2,13 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-15 · Claude (Astra QA fixes)
+- **State:** live and working. Astra QA targeted pass (items 1–9), finished. Full status in the session report and `nicks-nexus/qa/astra-fixes/` (before/after shots).
+- **Changed (9109311):** tutorial step 4 now says "Tap the 2M cash card". The target card is raised and fully tappable; other hand cards and off-step sheet options are blocked. The coach text switches while a sheet is open. Sheets scroll their target into view. Hand cards are focusable buttons (Enter/Space). Passive tutorial steps lock the table from Tab. Phone hands of 7+ cards use two rows (about 66px per card at 375 instead of 30). 44px Skip, chips and coach buttons.
+- **Checked:** `npm test`. Automated walk through all 17 tutorial steps by tapping ring centres. Hand at 375 to 1920.
+- **Limits:** the tutorial's last-play line can read "You's turn" (not fixed, out of scope).
+- **In progress:** nothing.
+
 ## 2026-12-15 · Astra (members only)
 
 Delay client launch until Google sign-in and username selection. Verify Nexus tickets on create, join, restore and leave. Seats are account-bound. Updated test fixtures to require valid admission.
@@ -25,9 +32,6 @@ Local rollback tag pre-tables-20261215. QA evidence in sibling Astra-QA/pre-tabl
 - Touch previews follow horizontal slides and clear on redraw, cancellation, release or loss of focus. Increased contrast on floating controls and added glass to menu sheets. Verified quick taps, preview, cancellation, redraw and bot interruption in muted touch Chrome.
 - Isolated each hand card to prevent lower cash badges covering Nope! and Collect. Reproduced and checked the fix at 375/390/393/430px.
 - Next: test on physical iPhone Safari and review remaining Claude QA items. No active editing.
-
-## 2026-12-15 · Claude (interrupted, superseded by Astra above)
-- **State:** mid-task. Targeted UI fixes from Astra's QA pass. Please don't start other UI work here until this entry is replaced.
 
 ## 2026-12-15 · Claude (mobile UI polish)
 - **State:** live and working.
