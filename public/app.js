@@ -38,7 +38,7 @@ if (askResume && roomParam) { const s = JSON.parse(localStorage.getItem('dr_sess
 
 // ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
 const NXQ = new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.com';
-let startMode = ['bots', 'create'].includes(NXQ.get('mode')) ? NXQ.get('mode') : null, nxCard = S.get('dr_card');
+let startMode = NXQ.get('mode') === 'create' ? NXQ.get('mode') : null, nxCard = S.get('dr_card');
 const LEARN = NXQ.get('mode') === 'learn' && !roomParam; // offline "Learn to play" tutorial
 const LEVELS = [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], levelName = d => (LEVELS.find(x => x[0] === d) || [, 'Normal'])[1];
 let botDiff = LEVELS.some(x => x[0] === S.get('dr_diff')) ? S.get('dr_diff') : 'normal';
@@ -47,7 +47,7 @@ let botDiff = LEVELS.some(x => x[0] === S.get('dr_diff')) ? S.get('dr_diff') : '
   if (hub && /^https?:\/\/[^/]+$/.test(hub)) S.set('dr_hub', hub);
   if (d && LEVELS.some(x => x[0] === d)) { botDiff = d; S.set('dr_diff', d); }
   if (t && hub && /^https?:\/\/[^/]+$/.test(hub)) { S.set('dr_nx', { t, hub }); if (nm) S.set('dr_name', nm.slice(0, 16)); }
-  if (t || startMode) history.replaceState(null, '', location.pathname + (roomParam ? '?room=' + roomParam : ''));
+  if (t || startMode || NXQ.get('mode') === 'bots') history.replaceState(null, '', location.pathname + (roomParam ? '?room=' + roomParam : ''));
 })();
 // back to the hub: the nxhub we were sent from, else the public hub
 const hubUrl = () => ((S.get('dr_nx') || {}).hub || S.get('dr_hub') || NEXUS_HUB) + '/';
@@ -90,7 +90,8 @@ function connect() {
     const s = S.get('dr_session');
     if (inGame && s) return send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' }); // connection dropped mid-game
     if (askResume && !LEARN) return render(); // a game is saved: ask before doing anything
-    if (startMode) return startFromHub();
+    if (startMode && !S.get('dr_parked')) return startFromHub();
+    if (S.get('dr_parked')) render();
   };
   ws.onmessage = e => handle(JSON.parse(e.data));
   ws.onclose = () => setTimeout(connect, 1200);
@@ -103,12 +104,13 @@ function send(m) {
 const move = m => send({ t: 'act', move: m });
 let lastSig = '', restoring = false;
 function handle(m) {
-  if (m.t === 'joined') { restoring = false; askResume = false; inGame = true; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); try { sessionStorage.setItem('dr_live', m.code); } catch { } history.replaceState(null, '', '?room=' + m.code); }
+  if (m.t === 'joined') { if(S.get('dr_parked')?.session?.code===m.code)S.set('dr_parked',null); restoring = false; askResume = false; inGame = true; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); try { sessionStorage.setItem('dr_live', m.code); } catch { } history.replaceState(null, '', '?room=' + m.code); }
   else if (m.t === 'state') {
     if (m.snap && lobby !== undefined) { try { localStorage.setItem('dr_snap', JSON.stringify({ code: m.room.code, snap: m.snap })); } catch {} }
     const wasTurn = V && V.needs === myId;
     const sig = JSON.stringify(m.game) + JSON.stringify({ ...m.room, chat: 0 }), chatOnly = V && m.game && sig === lastSig; lastSig = sig;
-    lobby = m.room; V = m.game; clockOff = (m.now || Date.now()) - Date.now();
+    lobby = m.room; V = m.game;
+    if(!LEARN) S.set('dr_competitive',!!(V && !V.winner && !soloWithBots())); clockOff = (m.now || Date.now()) - Date.now();
     if (chatOnly) { chatUpdate(); return; }
     if (V && V.needs === myId && !wasTurn && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(30);
     render();
@@ -256,7 +258,7 @@ function fitBands() {
   });
 }
 addEventListener('resize', () => requestAnimationFrame(fitAll));
-const SCROLLERS = ['.t-held', '.t-seats', '.t-sets', '.sheet', '.tlog', '.msgs', '.pickgrid', '.dpanel'];
+const SCROLLERS = ['.t-held', '.t-seats', '.t-sets', '.sheet', '.payment-list', '.tlog', '.msgs', '.pickgrid', '.dpanel'];
 function saveScroll() {
   const out = {};
   for (const sel of SCROLLERS) out[sel] = [...document.querySelectorAll(sel)].map(e => [e.scrollTop, e.scrollLeft, e.scrollHeight - e.scrollTop - e.clientHeight < 40]);
@@ -268,7 +270,7 @@ function restoreScroll(saved, pk) {
   for (const sel of SCROLLERS) document.querySelectorAll(sel).forEach((e, i) => {
     const o = saved[sel] && saved[sel][i];
     if (e.hasAttribute('data-autoscroll')) { if (!o || o[2]) e.scrollTop = e.scrollHeight; else e.scrollTop = o[0]; return; }
-    if (!o || (sel === '.sheet' && !samePrompt)) return;
+    if (!o || ((sel === '.sheet' || sel === '.payment-list') && !samePrompt)) return;
     e.scrollTop = o[0]; e.scrollLeft = o[1];
   });
 }
@@ -276,22 +278,24 @@ function getName() { const el = $('#name'); const n = (el ? el.value : S.get('dr
 function homeHTML() {
   const fan = [{ type: 'action', action: 'dealbreaker', name: 'Heist', value: 5 }, { type: 'prop', colors: ['darkblue'], name: 'Midnight Bay', value: 4 }, { type: 'money', value: 10 }, { type: 'action', action: 'nope', name: 'Nope!', value: 4 }, { type: 'wild', colors: ['red', 'yellow'], value: 3 }];
   // Signed in on Nick's Nexus: play as your hero (name comes from the hub). Otherwise a guest name box.
+  const parked = S.get('dr_parked');
+  const parkedButton = parked && !roomParam && !LEARN ? `<button class="btn primary" ${on(()=>resumeParked(parked))}>Resume paused bot game</button>` : '';
   const nameInput = nxCard
     ? `<div class="nx-me"><img src="${esc(nxCard.avatar)}" alt="" referrerpolicy="no-referrer"><div><small>Playing as</small><b>${esc(nxCard.name)} <span class="nx-lvl">LV${nxCard.level}</span></b></div>
        <a href="${esc((S.get('dr_nx') || {}).hub || NEXUS_HUB)}/profile">Edit hero</a></div>`
     : `<input id="name" class="txt" maxlength="16" placeholder="Your name" value="${esc(S.get('dr_name') || '')}" autocomplete="off">
        <a class="nx-cta" href="${NEXUS_HUB}/">✦ Sign in on Nick's Nexus to play as your hero and earn XP</a>`;
   if (askResume && S.get('dr_session')) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
-    <div class="panel resume ask"><h3>You left a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}. Jump back in, or leave it and start fresh?</div>
+    ${parkedButton}<div class="panel resume ask"><h3>You left a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}. Jump back in, or leave it and start fresh?</div>
       <button class="btn primary big" ${on(resumeSaved)}>↩ Rejoin that game</button>
-      <button class="btn" ${on(startNew)}>${startMode === 'bots' ? '🤖 Start a new bot game' : startMode === 'create' ? '＋ Start a new room' : '✦ Start a new game'}</button></div></div>`;
+      <button class="btn" ${on(startNew)}>${startMode === 'create' ? '＋ Start a new room' : '✦ Start a new game'}</button></div></div>`;
   if (roomParam) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
     <div class="panel"><h3>Join room ${esc(roomParam)}</h3>${nameInput}
     <button class="btn primary" ${on(() => send({ t: 'join', code: roomParam, name: getName() }))}>Join game</button>
     <button class="btn" ${on(() => { history.replaceState(null, '', location.pathname); location.reload(); })}>Back</button></div></div>`;
   return `<div class="home">${hubBtn()}
     <div class="logo">DEAL<span>RUSH</span></div>
-    <div class="tag">The fast property card game</div>
+    <div class="tag">The fast property card game</div>${parkedButton}<button class="btn small" data-pals>Friends & invites</button>
     <button class="btn learn" ${on(() => { location.href = location.pathname + '?mode=learn'; })}>🎓 Learn to play <small>2-minute guided game</small></button>
     ${S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
       <div class="row2"><button class="btn primary" ${on(resumeSaved)}>Rejoin</button>
@@ -319,7 +323,7 @@ function lobbyHTML() {
   const nb = lobby.members.filter(m => m.bot).length;
   return `<div class="home">${hubBtn()}<div class="logo" style="font-size:34px">DEAL<span style="font-size:40px">RUSH</span></div>
     <div class="panel"><h3>Room code</h3><div class="code">${lobby.code}</div>
-      <button class="btn primary" ${on(() => shareLink(url))}>Share invite link</button>
+      <button class="btn primary" data-pals>Invite friends</button><button class="btn" ${on(() => shareLink(url))}>Share invite link</button>
       <div class="hint">${esc(url)}</div></div>
     ${settingsHTML(host)}
     <div class="panel"><h3>Players (${lobby.members.length}/5)</h3>
@@ -333,10 +337,10 @@ async function shareLink(url) {
   try { if (navigator.share) { await navigator.share({ title: 'Deal Rush', text: 'Join my Deal Rush game!', url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(url); toast('Link copied!'); } catch { prompt('Copy this link', url); }
 }
-function startFromHub() { const mode = startMode; startMode = null; dropSaved(); send({ t: 'create', name: S.get('dr_name') || 'Player', bots: mode === 'bots' ? botCount : 0, diff: botDiff, start: mode === 'bots' }); }
+function startFromHub() { startMode = null; dropSaved(); send({ t: 'create', name: S.get('dr_name') || 'Player', bots: 0, diff: botDiff, start: false }); }
 function resumeSaved() { const s = S.get('dr_session'); askResume = false; startMode = null; if (s) send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' }); }
-function startNew() { askResume = false; if (startMode) return startFromHub(); dropSaved(); render(); }
-function dropSaved() { try { localStorage.removeItem('dr_snap'); } catch {} const s = S.get('dr_session'); if (s) send({ t: 'leave', code: s.code, token: s.token }); S.set('dr_session', null); }
+function startNew() { if(S.get('dr_competitive') && !confirm('Leave your live game? This forfeits your place and earns no XP.')) return; askResume = false; if (startMode) return startFromHub(); dropSaved(); render(); }
+function dropSaved() { S.set('dr_competitive',false); try { localStorage.removeItem('dr_snap'); } catch {} const s = S.get('dr_session'); if (s) send({ t: 'leave', code: s.code, token: s.token }); S.set('dr_session', null); }
 function leave() { dropSaved(); setTimeout(() => { history.replaceState(null, '', location.pathname); location.reload(); }, 300); }
 function soloWithBots() { return lobby && lobby.members.every(m => m.id === myId || (m.bot && !m.auto)); }
 
@@ -477,9 +481,9 @@ function promptHTML(me) {
     for (const col of ORDER) if (me.sets[col]) { const g = me.sets[col]; [...g.cards, g.house, g.hotel].filter(Boolean).forEach(c => items.push({ c, g: COLORS[col].label + (me.complete.includes(col) ? ' ★' : '') })); }
     const pay = items.filter(x => x.c.value > 0), tot = sum(pay.filter(x => paySel.has(x.c.id)).map(x => x.c)), ok = tot >= pd.amount || paySel.size === pay.length;
     const groups = {}; pay.forEach(x => (groups[x.g] = groups[x.g] || []).push(x.c));
-    return `<div class="prompt"><div class="sheet">${clockHTML('insheet')}<h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay. No change is given.</div>${whoPanel(pd.actor, 'Paying')}
+    return `<div class="prompt"><div class="sheet payment">${clockHTML('insheet')}<h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay. No change is given.</div><div class="payment-list">${whoPanel(pd.actor, 'Paying')}
       ${Object.entries(groups).map(([g, cs]) => `<div class="pgroup"><h4>${esc(g)}</h4><div class="pickgrid">${cs.map(c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(() => { paySel.has(c.id) ? paySel.delete(c.id) : paySel.add(c.id); render(); }))).join('')}</div></div>`).join('')}
-      <div class="paytotal ${ok ? 'ok' : ''}">${tot}M / ${pd.amount}M</div>
+      </div><div class="paytotal ${ok ? 'ok' : ''}">${tot}M / ${pd.amount}M</div>
       <div class="opts"><button class="opt primary" ${ok ? '' : 'disabled style="opacity:.4"'} ${on(() => ok && move({ type: 'pay', cards: [...paySel].filter(id => pay.some(x => x.c.id === id)) }))}>Pay ${tot}M</button></div></div></div>`;
   }
   return '';
@@ -665,6 +669,7 @@ function drawAnim(n, pid) {
   }
 }
 function spotlight(lp) {
+  if (document.querySelector('.prompt, #modal.open')) return;
   spotUntil = Date.now() + (lp.how === 'play' ? 1500 : 700); wordFree = Math.max(wordFree, spotUntil);
   document.querySelectorAll('.fxword,.banner').forEach(x => x.remove());
   const el = document.getElementById('spot') || Object.assign(document.body.appendChild(document.createElement('div')), { id: 'spot' });
@@ -782,7 +787,7 @@ function settingsHTML(host) {
 function showMenu() {
   if (LEARN) return tutMenu();
   const host = isHost();
-  openModal(() => `<h2>Menu</h2><div class="sub">Room ${esc(lobby.code)} · Turn ${V.turnNo || 1}</div>
+  openModal(() => `<h2>Menu</h2><button class="opt" data-pals>Friends & invites</button><div class="sub">Room ${esc(lobby.code)} · Turn ${V.turnNo || 1}</div>
     ${settingsHTML(host).replace('class="panel"', 'class="panel flat"')}
     ${scoreHTML()}
     <div class="opts" style="margin-top:12px">
@@ -798,8 +803,8 @@ function showMenu() {
       ${host && lobby.games ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Reset the scoreboard?', 'Win counts go back to zero.', 'Reset scores', () => send({ t: 'resetScores' })); })}>🧹 Reset scoreboard</button>` : ''}
       ${innerWidth >= 860 ? `<div class="keys"><b>Shortcuts</b> <kbd>P</kbd> pause · <kbd>E</kbd> end turn · <kbd>S</kbd> sort · <kbd>C</kbd> chat · <kbd>M</kbd> mute · <kbd>Esc</kbd> close</div>` : ''}
       ${soloWithBots()
-        ? `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('End this game?', 'Stops the game against the bots and takes you back to the home screen.', 'End game', leave); })}>⏹ End game</button>`
-        : `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('Leave the game?', V && !V.winner ? 'A bot takes your seat so everyone else can keep playing.' : 'You\'ll leave this room.', 'Leave', leave); })}>🚪 Leave game</button>`}
+        ? `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('End this game?', 'Ends this bot game without changing XP or recording a loss.', 'End game', leave); })}>⏹ End game</button>`
+        : `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('Leave the game?', V && !V.winner ? 'A bot takes your seat. Leaving counts as a forfeit with no XP when this match finishes.' : 'You\'ll leave this room.', 'Leave', leave); })}>🚪 Leave game</button>`}
       <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Close</button></div>`);
 }
 function confirmSheet(title, sub, label, fn) { sheet(title, sub, '', [{ label, primary: true, fn }]); }
@@ -896,6 +901,7 @@ function word(text, cls = '', opts = {}) {
   if (start - now > 4500) return;
   wordFree = start + 1750;
   const show = () => {
+    if (document.querySelector('.prompt, #modal.open')) return;
     if (Date.now() < spotUntil - 60) { wordFree = Math.max(wordFree, spotUntil + 1750); return setTimeout(show, spotUntil - Date.now()); }
     document.querySelectorAll('.fxword,.banner').forEach(x => x.remove()); const sp = document.getElementById('spot'); if (sp) sp.className = '';
     const el = Object.assign(document.createElement('div'), { className: 'fxword ' + cls, innerHTML: `<span>${esc(text)}</span>` });
@@ -1294,3 +1300,47 @@ if (LEARN) setInterval(() => {
   document.addEventListener('contextmenu', e => { if (target(e)) e.preventDefault(); });
   addEventListener('scroll', () => anchor && place(), true);
 })();
+
+// Invite handoff. Keep a paused bot room separate from the active room, including
+// its sealed recovery snapshot so that restarting the game server is harmless.
+function resumeParked(parked) {
+  const current=S.get('dr_session');
+  if(current && current.code!==parked.session.code){
+    if(!confirm(S.get('dr_competitive')?'Forfeit your current live game to resume the bot game?':'Leave your current table to resume the bot game?'))return;
+    dropSaved();
+  }
+  S.set('dr_session',parked.session);S.set('dr_snap',parked.snapshot);
+  resumeSaved();
+}
+function roomAck(test,message){
+  return new Promise((resolve,reject)=>{
+    const socket=ws;
+    if(!socket||socket.readyState!==1)return reject(Error('Reconnecting. Please try again.'));
+    const timer=setTimeout(()=>done(Error('Could not confirm the switch. Please retry.')),5000);
+    function done(error){clearTimeout(timer);socket.removeEventListener('message',receive);if(error)reject(error);else resolve()}
+    function receive(e){const m=JSON.parse(e.data);if(test(m))done();else if(m.t==='error')done(Error(m.msg))}
+    socket.addEventListener('message',receive);send(message);
+  });
+}
+window.NexusPals?.configure({
+  game:'deal-rush',room:()=>lobby&&!V?lobby.code:null,
+  async beforeJoin(invite){
+    if(LEARN||!lobby)return true;
+    if(invite.game==='deal-rush'&&invite.code===lobby.code)return false;
+    const session=S.get('dr_session');
+    if(!session||session.code!==lobby.code)throw Error('Your active table changed. Reopen it to switch.');
+    if(V&&!V.winner&&soloWithBots()){
+      if(!confirm('Pause this bot game and join your friend? Resume it from Deal Rush. No loss or XP change.'))return false;
+      if(!lobby.paused)await roomAck(m=>m.t==='state'&&m.room.paused,{t:'pause'});
+      const snapshot=S.get('dr_snap');
+      if(!snapshot||snapshot.code!==session.code)throw Error('Unable to save the paused game.');
+      S.set('dr_parked',{session,snapshot});
+      if(S.get('dr_parked')?.session.token!==session.token)throw Error('Could not save. Free up storage and try again.');
+    }else{
+      if(V&&!V.winner&&!confirm('This is a live match. Forfeit your place and earn no XP for this game? A bot will continue for you.'))return false;
+      await roomAck(m=>m.t==='left',{t:'leave',...session});
+    }
+    inGame=false;S.set('dr_session',null);S.set('dr_snap',null);S.set('dr_competitive',false);
+    sessionStorage.removeItem('dr_live');return true;
+  }
+});

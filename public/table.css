@@ -514,3 +514,15 @@ body { touch-action: manipulation; }                       /* no double-tap zoom
 
 /* Keep positioned corner values beneath the next card in an overlapping hand. */
 .t-held .card { isolation: isolate; }
+
+/* The response and results always take precedence over the last play. */
+body:has(.prompt, #modal.open) :is(#spot,.fxword,.banner,.flycard) { display:none !important; }
+.sheet.payment { display:flex; flex-direction:column; overflow:hidden; padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+.payment .payment-list { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:6px; margin:0 -6px; }
+.payment > :not(.payment-list) { flex-shrink:0; }
+.payment .paytotal { padding:8px 0; margin:0; border-top:1px solid #ffffff3d; }
+@media(max-height:500px) {
+  .sheet.payment .clock { display:none; }
+  .payment .paytotal { font-size:16px; padding:2px; }
+  .payment h2 { font-size:16px; }
+}

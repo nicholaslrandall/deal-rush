@@ -2,6 +2,12 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-15 · Astra (card tables and mobile)
+
+Nexus bot links open setup and tutorial before any game starts. Added Nexus friends, parked solo restore, live forfeit handling and payment layout fixes. Create lobby still creates a room.
+
+Local rollback tag pre-tables-20261215. QA evidence in sibling Astra-QA/pre-tables. Next check production on physical iOS, especially touch, scrolling and invite handoff.
+
 ## 2026-12-15 · Astra (production release)
 - Release from main. Pre-release code saved under local tag before-astra-20261215-1315 and in ../Astra-QA/live-before/.
 - Touch previews follow horizontal slides and clear on redraw, cancellation, release or loss of focus. Increased contrast on floating controls and added glass to menu sheets. Verified quick taps, preview, cancellation, redraw and bot interruption in muted touch Chrome.

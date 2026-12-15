@@ -48,11 +48,12 @@ const cleanNx = t => typeof t === 'string' && t.length < 600 ? t : null;
 function reportResult(room, g) {
   if (!NEXUS_URL || !NEXUS_KEY) return;
   const worth = p => g.completeColors(p).length * 1e4 + g.payable(p).reduce((a, c) => a + (c.value || 0), 0);
-  const ranked = g.players.slice().sort((a, b) => (b.id === g.winner) - (a.id === g.winner) || worth(b) - worth(a));
+  const forfeited = new Set(room.members.filter(m=>m.left && m.forfeit).map(m=>m.id));
+  const ranked = g.players.slice().sort((a, b) => Number(forfeited.has(a.id))-Number(forfeited.has(b.id)) || (b.id === g.winner) - (a.id === g.winner) || worth(b) - worth(a));
   const players = ranked.map((p, i) => {
     const m = room.members.find(x => x.id === p.id) || {};
-    const bot = !!(m.bot && !m.auto) || (!m.id && p.bot);
-    return { name: p.name, place: i + 1, bot, nx: bot ? undefined : m.nx || undefined, score: g.completeColors(p).length };
+    const bot = !forfeited.has(p.id) && (!!(m.bot && !m.auto) || (!m.id && p.bot));
+    return { name: p.name, place: forfeited.has(p.id) ? ranked.length : i + 1, forfeit: forfeited.has(p.id), bot, nx: bot ? undefined : m.nx || undefined, score: g.completeColors(p).length };
   });
   const body = JSON.stringify({ game: 'deal-rush', matchId: `${room.code}-${room.games}-${Date.now().toString(36)}`, players, meta: { room: room.code, turns: g.turnNo || 0 } });
   fetch(NEXUS_URL + '/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + NEXUS_KEY }, body, signal: AbortSignal.timeout(8000) })
@@ -215,7 +216,10 @@ wss.on('connection', ws => {
     }
     if (m.t === 'leave') {
       const r = rooms.get(String(m.code || '').toUpperCase()), who = r && m.token && r.members.find(x => x.token === m.token);
-      if (who) removeMember(r, who);
+      if (who) {
+        who.forfeit = !!(r.game && r.game.phase !== 'over' && r.members.some(x=>x!==who&&(!x.bot||x.auto)));
+        removeMember(r, who);
+      }
       if (room === r) { room = null; me = null; }
       return ws.send(JSON.stringify({ t: 'left' }));
     }
