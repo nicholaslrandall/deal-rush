@@ -15,8 +15,15 @@
 <div id="app"></div>
 <div id="modal"></div>
 <div id="toast"></div>
+<script>
+if (!location.pathname.startsWith('/deal-rush')) {
+ const target=new URL('https://nicks-nexus.com/deal-rush'+location.pathname);
+ target.search=location.search;target.hash=location.hash;
+ for(const k of ['nx','nxname','nxhub'])target.searchParams.delete(k);
+ location.replace(target.href);
+}
+</script>
 <script src="/js/pals.js"></script>
-<script>if (!window.NexusPals) document.head.insertAdjacentHTML('beforeend','<style>[data-pals]{display:none!important}</style>')</script>
-<script src="app.js"></script>
+<script src="/js/access.js" data-game="deal-rush"></script>
 </body>
 </html>

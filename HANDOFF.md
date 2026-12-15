@@ -2,6 +2,12 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-15 · Astra (members only)
+
+Delay client launch until Google sign-in and username selection. Verify Nexus tickets on create, join, restore and leave. Seats are account-bound. Updated test fixtures to require valid admission.
+
+Rollback tag pre-members-20261215. Deploy all four together. Local onboarding uses the development sign-in flow. Check Google consent on a physical phone next. Older anonymous seats cannot be resumed as ranked accounts.
+
 ## 2026-12-15 · Astra (game menus and ranked XP)
 
 Explicit menu link avoids instant reconnect from Nexus. Reports include per-seat bot difficulty.

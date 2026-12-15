@@ -18,7 +18,7 @@ setTimeout(() => { console.error('timed out'); done(1); }, 120000);
 
   const ws = new WebSocket('ws://localhost:3198/ws');
   let myId, sawCard = false;
-  ws.on('open', () => ws.send(JSON.stringify({ t: 'create', name: 'whatever', bots: 2, start: true, nx: me.linkToken, card: { name: card.name, level: card.level, avatar: card.avatar } })));
+  ws.on('open', () => ws.send(JSON.stringify({ t: 'create', access:me.admissions['deal-rush'], name: 'whatever', bots: 2, start: true, nx: me.linkToken, card: { name: card.name, level: card.level, avatar: card.avatar } })));
   ws.on('message', async raw => {
     const m = JSON.parse(raw);
     if (m.t === 'joined') { myId = m.id; ws.send(JSON.stringify({ t: 'autoplay', id: myId })); }

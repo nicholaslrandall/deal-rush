@@ -37,7 +37,7 @@ try { const s = JSON.parse(localStorage.getItem('dr_session')), live = sessionSt
 if (askResume && roomParam) { const s = JSON.parse(localStorage.getItem('dr_session')); if (s.code === roomParam) { roomParam = ''; history.replaceState(null, '', location.pathname); } }
 
 // ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
-const NXQ = new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.com';
+const NXQ = window.NexusParams, NEXUS_HUB = 'https://nicks-nexus.com';
 let startMode = NXQ.get('mode') === 'create' ? NXQ.get('mode') : null, nxCard = S.get('dr_card');
 const LEARN = NXQ.get('mode') === 'learn' && !roomParam; // offline "Learn to play" tutorial
 const LEVELS = [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], levelName = d => (LEVELS.find(x => x[0] === d) || [, 'Normal'])[1];
@@ -98,6 +98,7 @@ function connect() {
 }
 function send(m) {
   if (LEARN) return tutSend(m);
+  if(['create','join','restore','leave'].includes(m.t))m.access=window.NexusAccess;
   if ((m.t === 'create' || m.t === 'join') && S.get('dr_nx')) { m.nx = S.get('dr_nx').t; if (nxCard) m.card = { name: nxCard.name, level: nxCard.level, avatar: nxCard.avatar }; }
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Reconnecting…');
 }

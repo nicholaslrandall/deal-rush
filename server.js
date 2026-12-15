@@ -189,10 +189,13 @@ wss.on('connection', ws => {
   const joined = () => ws.send(JSON.stringify({ t: 'joined', code: room.code, token: me.token, id: me.id }));
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
-    const card = cleanCard(m.card), nx = cleanNx(m.nx), name = card ? card.name : cleanName(m.name);
+    const account = require('./admission')(m.access,'deal-rush');
+    if (['create','join','restore','leave'].includes(m.t) && !account) return err('Sign in again at Nick’s Nexus to play.');
+    const card = cleanCard(m.card), nx = account?.nx, name = cleanName(account?.name);
+    if(card)card.name=name;
     if (m.t === 'create') {
       room = { code: newCode(), members: [], game: null, timer: null, settings: { timer: 40, speed: 'normal', diff: level(m.diff) || 'normal' } };
-      me = { id: id(), token: id() + id(), name, ws, nx, card }; room.host = me.id; room.members.push(me);
+      me = { id: id(), token: id() + id(), uid:account.uid, name, ws, nx, card }; room.host = me.id; room.members.push(me);
       for (let i = 0; i < Math.min(4, Math.max(0, m.bots | 0)); i++) addBot(room);
       rooms.set(room.code, room); joined();
       if (m.start && room.members.length >= 2) startGame(room);
@@ -201,22 +204,24 @@ wss.on('connection', ws => {
     if (m.t === 'join') {
       const r = rooms.get(String(m.code || '').toUpperCase()); if (!r) return err('Room not found', true);
       const back = m.token && r.members.find(x => x.token === m.token);
+      if (back && back.uid !== account.uid) return err('This seat belongs to another account.',true);
       if (back) { room = r; me = back; me.ws = ws; if (nx) { me.nx = nx; me.card = card; } joined(); return broadcast(room); }
       if (r.game && r.game.phase !== 'over') return err('That game already started', true);
       if (r.members.length >= 5) return err('Room is full (5 max)', true);
-      room = r; me = { id: id(), token: id() + id(), name, ws, nx, card }; room.members.push(me); joined();
+      if(r.members.some(x=>x.uid===account.uid))return err('You already have a seat.');
+      room = r; me = { id: id(), token: id() + id(), uid:account.uid, name, ws, nx, card }; room.members.push(me); joined();
       return broadcast(room);
     }
     if (m.t === 'restore') {
       const data = unseal(m.snap);
-      if (!data || !data.members || !data.members.some(x => x.token && x.token === m.token)) return err('Room not found', true);
+      if (!data || !data.members || !data.members.some(x => x.uid===account.uid && x.token && x.token === m.token)) return err('Room not found', true);
       const r = rooms.get(data.code) || restoreRoom(data), back = r.members.find(x => x.token === m.token);
-      if (!back) return err('Room not found', true);
+      if (!back||back.uid!==account.uid) return err('Room not found', true);
       room = r; me = back; me.ws = ws; joined(); return broadcast(room);
     }
     if (m.t === 'leave') {
       const r = rooms.get(String(m.code || '').toUpperCase()), who = r && m.token && r.members.find(x => x.token === m.token);
-      if (who) {
+      if (who && who.uid===account.uid) {
         who.forfeit = !!(r.game && r.game.phase !== 'over' && r.members.some(x=>x!==who&&(!x.bot||x.auto)));
         removeMember(r, who);
       }
