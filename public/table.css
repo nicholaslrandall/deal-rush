@@ -470,3 +470,23 @@ body { touch-action: manipulation; }                       /* no double-tap zoom
   .t-hand { padding-bottom: env(safe-area-inset-bottom, 0px); }
   .t-top { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 2px; }
 }
+/* tutorial: the card you're asked to tap sits on top of its neighbours; the others step back */
+.t-held .card.tut-target { position: relative; z-index: 6; transform: translateY(-14px); }
+.tut-handlock .t-held .card[inert] { filter: brightness(.62) saturate(.6); pointer-events: none; }
+#modal .opt.tut-off { opacity: .38; pointer-events: none; }
+/* keyboard: hand cards show where focus is */
+.t-held .card:focus-visible { outline: 3px solid #ffcf3f; outline-offset: 3px; z-index: 7; position: relative; }
+/* ---------- big hands (7+): two rows on phones so every card shows its value and name ---------- */
+.t-row { display: contents; }
+.t-held .t-row + .t-row > .card:first-child { margin-left: min(10px, calc((100cqw - 32px - var(--n) * var(--cw)) / max(var(--n) - 1, 1))); }
+@media (max-width: 859px) {
+  .t-held.rows2 { --cw: 92px; flex-direction: column; align-items: stretch; min-height: 0; padding-top: 18px; }
+  .t-held.rows2 .t-row { display: flex; justify-content: center; }
+  .t-held.rows2 .t-row + .t-row { margin-top: calc(var(--cw) * -1.45 + 64px); }
+  .t-held.rows2 .t-row + .t-row > .card:first-child { margin-left: 0; }
+  .t-held.rows2 .t-row .card + .card { margin-left: min(6px, calc((100vw - 20px - var(--k) * var(--cw)) / max(var(--k) - 1, 1))); }
+}
+/* 44px targets */
+.tc-skip { min-width: 44px; min-height: 44px; margin: -10px -8px -10px 0; padding: 0 8px; }
+.chipbtn { min-height: 44px; }
+.tut-coach .btn.small { min-height: 44px; }

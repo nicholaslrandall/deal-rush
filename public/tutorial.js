@@ -84,7 +84,7 @@
     { title: 'Welcome to Deal Rush!', text: 'Be the first to collect <b>3 full property sets</b> of different colors. This quick game against Ava (a bot) shows you everything. Tap Next.' },
     { title: 'Your hand', text: 'These are your cards. Every turn you draw 2, then play <b>up to 3 cards</b>.', target: '.t-held' },
     { title: '3 plays per turn', text: 'These dots count your plays. Each card you play uses one.', target: '.t-plays' },
-    { title: 'Bank some cash', text: 'Tap the <b>2M</b> card and choose <b>Put in bank</b>. Banked cash pays your bills later.',
+    { title: 'Bank some cash', text: 'Tap the <b>2M</b> cash card.', modalText: 'Now tap <b>Put in bank</b>. Banked cash pays your bills later.',
       target: '#y2', modal: '.opt.primary', done: g => P(g, YOU).bank.length > 0,
       allow: m => m.type === 'bank' && C[m.card] && C[m.card].type === 'money' || 'Bank a cash card: tap it, then Put in bank.', demo: { type: 'bank', card: 'y2' } },
     { title: 'Play a property', text: 'Tap <b>Sapphire Heights</b> (dark blue) and play it.',

@@ -416,7 +416,7 @@ function gameHTML() {
     <div class="t-handbar"><span class="t-label">Your hand · ${V.hand.length}</span>
       <button class="t-btn" ${on(() => { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); })}>${sortHand ? 'Sorted ✓' : 'Sort'}</button>
       ${canPlay ? `<button class="t-btn primary" ${on(endTurn)}>End turn</button>` : ''}</div>
-    <div class="t-held ${canPlay || (V.phase === 'discard' && myTurn) ? 'live' : ''}" style="--n:${Math.max(hand.length, 1)}">${hand.map(c => cardHTML(c, sel.has(c.id) ? 'sel' : '', on(() => tapHand(c)))).join('')}</div>
+    <div class="t-held ${canPlay || (V.phase === 'discard' && myTurn) ? 'live' : ''} ${hand.length >= 7 ? 'rows2' : ''}" style="--n:${Math.max(hand.length, 1)}">${handRows(hand)}</div>
   </section></div>`;
   h += (mode === 'two' ? `<aside class="t-side">${chatPanel()}</aside>` : mode === 'one' || mode === 'dock' ? `<aside class="t-side">${tabsPanel()}</aside>` : '') + '</div>' + drawerHTML() + promptHTML(me);
   return h;
@@ -524,6 +524,14 @@ function pick(title, sub, groups, cb) { // groups: [{label, cards:[{card, data}]
 }
 
 // ---------- playing cards ----------
+// big hands split into two rows (phones stack them; wide screens lay them out in one line)
+function handRows(hand) {
+  const card = c => cardHTML(c, sel.has(c.id) ? 'sel' : '', `${on(() => tapHand(c))} tabindex="0" role="button" aria-label="${esc(handLabel(c))}"`);
+  if (hand.length < 7) return hand.map(card).join('');
+  const k = Math.ceil(hand.length / 2), rows = [hand.slice(0, k), hand.slice(k)];
+  return rows.map(r => `<div class="t-row" style="--k:${r.length}">${r.map(card).join('')}</div>`).join('');
+}
+function handLabel(c) { return c.type === 'money' ? `${c.value}M cash` : c.type === 'prop' ? `${c.name}, property, worth ${c.value}M` : c.type === 'wild' ? 'Wild property card' : `${c.name || 'Card'}, worth ${c.value || 0}M`; }
 function tapHand(c) {
   const myTurn = V.turn === myId;
   if (V.phase === 'discard' && myTurn) { sel.has(c.id) ? sel.delete(c.id) : (sel.size < V.hand.length - 7 && sel.add(c.id)); render(); return; }
@@ -807,7 +815,7 @@ let sideTab = S.get('dr_tab') || 'chat';
 const EMOTES = ['😂', '😈', '🔥', '😡', '👀', '💀', '🙏', 'GG'];
 addEventListener('resize', (() => { let w = SIDE(); return () => { if (SIDE() !== w) { w = SIDE(); drawer = null; if (V) render(); } }; })());
 document.addEventListener('input', e => { if (e.target.id === 'chatin') chatDraft = e.target.value; });
-document.addEventListener('keydown', e => { if (e.target.id === 'chatin' && e.key === 'Enter') { e.preventDefault(); sendChat(); } });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-h][role="button"]')) { e.preventDefault(); e.target.click(); return; } if (e.target.id === 'chatin' && e.key === 'Enter') { e.preventDefault(); sendChat(); } });
 function sendChat(text) {
   const t = (text || chatDraft).trim(); if (!t) return;
   send({ t: 'chat', text: t }); if (!text) chatDraft = '';
@@ -1098,7 +1106,7 @@ const front = () => TUT.i === TUT.max;
 function tutTargetEl() {
   const g = TUT.g, st = tutStep(); if (!st || (st.ready && !st.ready(g) && TUT.i === TUT.max)) return null;
   const modalOpen = $('#modal').classList.contains('open');
-  if (modalOpen) return st.modal ? $('#modal ' + st.modal) : null;
+  if (modalOpen) return st.modal ? ($('#modal ' + st.modal) || (st.allow && front() ? $('#modal .opts .opt.primary') : null)) : null; // a step's first sheet (e.g. Play Swipe) before its picker
   // once the cards are picked, point at the button that finishes the job
   if (V && V.phase === 'discard' && sel.size === V.hand.length - 7 && front()) return document.querySelector('.t-note .btn');
   if (document.querySelector('.prompt') && paySel.size && front()) return document.querySelector('.prompt .opt.primary');
@@ -1120,8 +1128,12 @@ function tutPaint() {
     <div class="tc-nav"><button class="btn small" data-tut="back" ${TUT.i ? '' : 'disabled'}>‹ Back</button>
     ${needsNext ? `<button class="btn small primary" data-tut="next">Next ›</button>` : `<span class="tc-do">${waiting || !st.allow ? '⏳ Ava is playing' : '👆 Your move'}</span>`}</div>`;
   c.classList.toggle('docked', !!(document.querySelector('.prompt') || $('#modal').classList.contains('open')));
+  c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Tutorial');
+  if (TUT.kbd && (!document.activeElement || document.activeElement === document.body)) { const b = c.querySelector('[data-tut="next"]') || c.querySelector('[data-tut="back"]:not([disabled])'); if (b) b.focus(); }
   tutRing(tutTargetEl());
 }
+document.addEventListener('keydown', e => { if (e.key === 'Tab' || e.key === 'Enter' || e.key === ' ') TUT.kbd = true; }, true);
+document.addEventListener('pointerdown', () => { TUT.kbd = false; }, true);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-tut]'); if (!b) return;
   SFX.play('tap'); const k = b.dataset.tut;
@@ -1131,11 +1143,36 @@ function tutRing(el) {
   let r = TUT.ring; if (!r) { r = TUT.ring = Object.assign(document.createElement('div'), { className: 'tut-ring' }); document.body.appendChild(r); }
   TUT.el = el;
   if (!el) { r.style.display = 'none'; TUT.lastTarget = null; return; }
+  if (TUT.lastTarget !== el) { const sh = el.closest('.sheet'); if (sh) { const b = el.getBoundingClientRect(), s2 = sh.getBoundingClientRect(); if (b.bottom > s2.bottom - 8) sh.scrollBy({ top: b.bottom - s2.bottom + 16, behavior: 'smooth' }); else if (b.top < s2.top + 8) sh.scrollBy({ top: b.top - s2.top - 16, behavior: 'smooth' }); } } // targets inside a long sheet (the Pay button) come into view
   if (TUT.lastTarget !== el) { TUT.lastTarget = el; const sc = el.closest('.t-held, .pickgrid'); if (sc && sc.scrollWidth > sc.clientWidth) sc.scrollTo({ left: el.offsetLeft - sc.clientWidth / 2 + el.offsetWidth / 2, behavior: 'smooth' }); } // never scroll the page itself
   tutPlace();
 }
+// guided steps: only the highlighted card (and only the right option on its sheet) can be used,
+// and table parts the step doesn't use are taken out of the tab order
+function tutLock(el) {
+  const st = tutStep(), g = TUT.g, frontStep = TUT.i === TUT.max && !g.winner;
+  const acting = frontStep && st && st.allow && !(st.ready && !TUT.seen[TUT.i] && !st.ready(g));
+  const handCard = acting && el && el.isConnected && el.matches('.t-held .card') ? el : null;
+  document.body.classList.toggle('tut-handlock', !!handCard);
+  document.querySelectorAll('.t-held .card').forEach(k => {
+    const off = !!handCard && k !== handCard;
+    k.toggleAttribute('inert', off); k.classList.toggle('tut-target', k === handCard);
+  });
+  // steps with nothing to do on the table (read and tap Next, or watch Ava): the table can't be tabbed into
+  const passive = !acting && !document.querySelector('.prompt') && !$('#modal').classList.contains('open');
+  document.querySelectorAll('.t-held, .t-seats, .t-mine, .t-mid, .t-handbar').forEach(k => k.toggleAttribute('inert', passive));
+  // a step can swap its coach line once the card's sheet is open
+  if (st && st.modalText && TUT.coach && frontStep) { const tx = TUT.coach.querySelector('.tc-text'), want = $('#modal').classList.contains('open') ? st.modalText : st.text; if (tx && tx.innerHTML !== want) tx.innerHTML = want; }
+  // the card's sheet: only the option this step is about (Cancel always works)
+  const modal = $('#modal'), want = acting && st.modal && modal.classList.contains('open') ? (modal.querySelector(st.modal) || modal.querySelector('.opts .opt.primary')) : null;
+  modal.querySelectorAll('.opts .opt').forEach(o => {
+    const off = !!want && o !== want && !/^Cancel$|^Close$/.test(o.textContent.trim());
+    o.toggleAttribute('inert', off); o.classList.toggle('tut-off', off);
+  });
+}
 function tutPlace() {
   const r = TUT.ring, el = TUT.el, c = TUT.coach; if (!r || !c) return;
+  tutLock(el);
   if (!el || !el.isConnected) { r.style.display = 'none'; } else {
     const b = el.getBoundingClientRect(), pad = 6;
     r.style.display = ''; Object.assign(r.style, { left: b.left - pad + 'px', top: b.top - pad + 'px', width: b.width + pad * 2 + 'px', height: b.height + pad * 2 + 'px' });
