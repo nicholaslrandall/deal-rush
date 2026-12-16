@@ -295,8 +295,9 @@ function homeHTML() {
     <button class="btn primary" ${on(() => send({ t: 'join', code: roomParam, name: getName() }))}>Join game</button>
     <button class="btn" ${on(() => { history.replaceState(null, '', location.pathname); location.reload(); })}>Back</button></div></div>`;
   return `<div class="home">${hubBtn()}
+    <button class="btn small dr-social" data-pals>Friends & invites</button>
     <div class="logo">DEAL<span>RUSH</span></div>
-    <div class="tag">The fast property card game</div>${parkedButton}<button class="btn small" data-pals>Friends & invites</button>
+    <div class="tag">Collect three sets to win</div>${parkedButton}
     <button class="btn learn" ${on(() => { location.href = location.pathname + '?mode=learn'; })}>🎓 Learn to play <small>2-minute guided game</small></button>
     ${S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
       <div class="row2"><button class="btn primary" ${on(resumeSaved)}>Rejoin</button>

@@ -2,6 +2,13 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-15 · Claude (shipped Codex/Astra UI pass)
+- **State:** live and working.
+- **Shipped:** emerald home with Friends & invites moved top-right, tagline "Collect three sets to win", 44px controls, system font on the table bars.
+- **Checked:** `npm test`; Astra-QA/glass harness played a full bot game at 375×812 (PASS).
+- **Review fix:** content panels are solid again; glass only on floating chrome, inside `@supports`, blur 20px / saturate 160% (nicks-nexus/DESIGN.md).
+- **In progress:** nothing.
+
 ## 2026-12-15 · Claude (Nexus coin pop-up)
 - **State:** live and working.
 - **Changed:** one line on the end screen: `window.NexusCoins?.afterGame('deal-rush')`. The hub's `/js/access.js` loads `/js/coin-drop.js`, which asks the hub what the match paid and shows "+N coins". All logic lives in nicks-nexus; see its HANDOFF.

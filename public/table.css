@@ -526,3 +526,40 @@ body:has(.prompt, #modal.open) :is(#spot,.fxword,.banner,.flycard) { display:non
   .payment .paytotal { font-size:16px; padding:2px; }
   .payment h2 { font-size:16px; }
 }
+
+/* Emerald table with clear glass rails above the felt. */
+.home{gap:14px;padding-top:max(72px,calc(64px + env(safe-area-inset-top)));background:radial-gradient(ellipse at 45% 8%,#26986654,transparent 55%)}
+.home .logo{display:flex;align-items:baseline;justify-content:center;gap:6px;font:1000 clamp(36px,11vw,52px)/1 system-ui;letter-spacing:-.06em}
+.home .logo span{font:inherit}
+.home .tag{margin:0;color:#e1f2de;font:600 16px system-ui}
+.home .dr-social{position:absolute;right:14px;top:max(12px,env(safe-area-inset-top));width:auto;min-height:44px;font:700 15px system-ui}
+/* Solid by default. Content (home panels, sheets with money and scores) stays solid; see nicks-nexus/DESIGN.md. */
+.home>.nx-home,.home>.dr-social,.home .panel,.t-top,.t-handbar,#modal .sheet,.prompt .sheet{
+ background:linear-gradient(128deg,#ffffff1a,#ffffff05 54%,#19392a33),#0b362e;border:1px solid #d9ffeb52;
+ box-shadow:inset 0 1px #ffffff52,inset 0 -1px #0002,0 8px 26px #030f1540}
+/* Glass only on floating chrome, and only where the browser can blur. */
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+ .home>.nx-home,.home>.dr-social,.t-top,.t-handbar{
+  background:linear-gradient(128deg,#ffffff22,#ffffff05 54%,#19392a33),#042820c4;
+  -webkit-backdrop-filter:saturate(160%) blur(20px);backdrop-filter:saturate(160%) blur(20px)}
+}
+.home>.dr-social,.home>.nx-home{border-radius:24px;min-height:44px}
+.home .panel{border-radius:23px}
+.home .panel h3{font:800 17px system-ui;letter-spacing:0;text-transform:none;color:#f4ffe7}
+.home .hint,.home .sublbl,.home .sub{color:#d4e9dc;font-size:15px}
+.home .chipbtn{min-height:44px}
+.home .btn.primary,.t-handbar .btn.primary{background:linear-gradient(155deg,#fff0ad,#ffc450);box-shadow:inset 0 2px #ffffffe0,0 5px 16px #00191277;color:#172117}
+.home .btn.learn{background:#113c32;color:#ffeb9b;box-shadow:none;border:1px solid #8da679}
+.home .fan{--cw:80px;height:125px}
+.tb .t-top,.tb .t-handbar{border-radius:22px;margin:5px 7px;padding:5px 7px;gap:6px}
+.tb .t-top{margin-top:max(6px,env(safe-area-inset-top))}
+.tb .t-top button,.tb .t-handbar button{min-width:44px;min-height:44px;border-radius:17px}
+.t-top,.t-handbar,.t-who,.t-note,.t-empty,.t-seat,.t-turn,.t-info{font-family:system-ui,sans-serif}
+.tb .t-empty{font:550 15px system-ui;color:#e1f2e5}
+.tb .t-nm,.tb .t-who b{font:750 14px system-ui}
+#modal .sheet,.prompt .sheet{background-color:#092f29;border-radius:24px 24px 0 0}
+#modal .opt,.prompt .opt{min-height:48px;font-size:16px}
+@media(max-height:700px){.tb .t-top,.tb .t-handbar{margin-block:2px;padding-block:2px}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ .home>.nx-home,.home>.dr-social,.home .panel,.t-top,.t-handbar,#modal .sheet,.prompt .sheet{background:#0b362e;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
