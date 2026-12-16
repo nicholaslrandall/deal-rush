@@ -563,3 +563,52 @@ body:has(.prompt, #modal.open) :is(#spot,.fxword,.banner,.flycard) { display:non
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  .home>.nx-home,.home>.dr-social,.home .panel,.t-top,.t-handbar,#modal .sheet,.prompt .sheet{background:#0b362e;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
+
+/* Fixed proportions work in the fan, hold preview and action sheet. */
+.card.wild:has(.wild-rents) .band{min-height:2.35em;margin:.2em;padding-block:.15em}
+.card.wild .rent-wrap{flex:1;display:grid;align-items:center;padding-inline:.12em;min-height:0}
+.card.wild .wild-rents{width:100%;table-layout:fixed;border-collapse:collapse;font:800 .92em/1.12 system-ui;color:#172435;font-variant-numeric:tabular-nums}
+.wild-rents :is(th,td){text-align:center;padding:.11em 0}
+.wild-rents th:first-child{width:18%;color:#445265}
+.wild-rents thead th{font-size:.68em;height:2.7em;line-height:1.06;overflow-wrap:anywhere;border-bottom:.38em solid var(--stripe,#90979f)}
+.wild-rents tr>*+*{border-left:.06em solid #d2d6d8}
+.wild-rents tbody tr:nth-child(odd){background:#e8edf1}
+.wild-rents .complete{background:#18332d;color:white}
+.wild-rents .missing{color:#667482}
+.card.wild .wildtag{letter-spacing:.04em;padding:.1em 0 .4em;color:#36473e}
+.big .card.wild:has(.wild-rents){--cw:min(190px,55vw,34dvh)}
+
+/* Prism edges and frosted controls */
+body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transparent 42%),radial-gradient(ellipse at 95% 52%,#246747,transparent 43%),repeating-linear-gradient(130deg,#ffffff08 0 1px,transparent 1px 9px),#04251e}
+.home .logo{filter:drop-shadow(0 5px 9px #001c17)}
+.home .panel .chipbtn,.home .btn.primary,.tb .t-handbar button{border-radius:18px;box-shadow:inset 0 1px 1px #fff8,0 3px 8px #0015103d}
+.home .btn.learn{border-radius:23px}
+
+.home>.nx-home,.home>.dr-social,.home .panel,.home .btn.learn,.tb .t-top,.tb .t-handbar,#modal .sheet{
+ background:#10362f;
+ border:1px solid #d2ffdf87;
+ box-shadow:inset 0 1.5px 1px #ffffff94,inset 1px 0 1px #ffffff40,inset 0 -2px 2px #ffffff2e,0 10px 26px #02152042;
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ .home>.nx-home,.home>.dr-social,.home .panel,.home .btn.learn,.tb .t-top,.tb .t-handbar,#modal .sheet{
+  background:linear-gradient(152deg,#ffffff40,transparent 26%,transparent 70%,#ffffff14),#05291ebc;
+  -webkit-backdrop-filter:blur(19px) saturate(165%);backdrop-filter:blur(19px) saturate(165%);
+ }
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ .home>.nx-home,.home>.dr-social,.home .panel,.home .btn.learn,.tb .t-top,.tb .t-handbar,#modal .sheet{background:#10362f;-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+
+/* The signed-in player already has a labelled identity strip. */
+.home .panel:has(> .nx-me):not(:has(button)){padding:0}
+.home .panel:has(> .nx-me):not(:has(button)) h3{display:none}
+.home .nx-me{background:transparent;box-shadow:none;font-family:system-ui}
+.home .nx-me :is(b,a,small){font-family:inherit}
+.home .nx-me>div{min-width:0;overflow-wrap:anywhere}
+.home .nx-me a{flex:none;display:grid;align-items:center;min-height:44px}
+@media(max-width:600px){
+ .home{gap:10px}
+ .home .logo{margin-top:4px}
+ .home .btn.learn{padding:8px 12px}
+ .home .fan{--cw:74px;height:118px;margin-block:2px 6px}
+}
