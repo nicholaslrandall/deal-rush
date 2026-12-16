@@ -168,20 +168,13 @@ function oppSet(o, color) {
   const bld = (g.house ? `<div class="ocard bld">🏠 House <b>${g.house.value}</b></div>` : '') + (g.hotel ? `<div class="ocard bld">🏨 Hotel <b>${g.hotel.value}</b></div>` : '');
   return `<div class="oset ${full ? 'full' : ''}" style="--c:${k.hex}">${g.cards.map(card).join('')}${bld}<div class="ofoot">${full ? '★ ' : ''}${k.label} ${Math.min(g.cards.length, k.size)}/${k.size}</div></div>`;
 }
-function miniSet(o, color) {
-  const g = o.sets[color], k = COLORS[color], full = o.complete.includes(color);
-  const cards = g.cards.map(c => { const bg = c.type === 'wild' && !c.any ? `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)` : c.any ? 'conic-gradient(#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : k.hex;
-    CARDS.set(c.id, c); return `<i data-cid="${esc(c.id)}" class="${seen.has(c.id) || firstPaint ? '' : 'fresh'}" style="--bg:${bg}" title="${esc(cname(c))}">${c.value || ''}</i>`; });
-  g.cards.forEach(c => seenNext.add(c.id));
-  return `<div class="ms ${full ? 'full' : ''}" title="${k.label}">${cards.join('')}${g.house ? '<em>🏠</em>' : ''}${g.hotel ? '<em>🏨</em>' : ''}<span>${Math.min(g.cards.length, k.size)}/${k.size}</span></div>`;
-}
 function bump(o) { const v = sum(o.bank), was = prevBank[o.id]; prevBank[o.id] = v; return was !== undefined && was !== v ? (v > was ? 'up' : 'down') : ''; }
 function stackHTML(p, color, clickable, opp) {
   const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
   const items = [...g.cards, g.house, g.hotel].filter(Boolean);
   const step = opp ? 'var(--step, calc(var(--mw) * .45))' : 'var(--mw)*0.52', h = `calc(var(--mw)*1.45 + ${step}*${items.length - 1})`;
   return `<div class="stack ${full ? 'full' : ''} ${opp ? 'o' : ''}" style="height:${h};--k1:${Math.max(1, items.length - 1)}">${items.map((c, i) => {
-    const cl = clickable && c.type === 'wild' && !c.any ? on(() => moveWild(c, color)) : clickable && c.type === 'wild' ? on(() => moveWild(c, color)) : '';
+    const cl = clickable && c.type === 'wild' ? on(() => moveWild(c, color)) : '';
     return cardHTML(c, '', `style="top:calc(${step}*${i});z-index:${i}" ${cl}`);
   }).join('')}<span class="badge ${full ? 'full' : ''}">${full ? '★ ' : ''}${Math.min(g.cards.length, k.size)}/${k.size}<em>${rentOf(p, color)}M</em></span></div>`;
 }
@@ -251,13 +244,21 @@ function fitAll() {
   fitBands();
 }
 function fitBands() {
-  document.querySelectorAll('.tiny .card .band').forEach(b => {
-    b.style.removeProperty('font-size');
-    let f = parseFloat(getComputedStyle(b).fontSize), guard = 0;
-    while ((b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1) && f > 6.5 && guard++ < 12) { f -= .5; b.style.setProperty('font-size', f + 'px', 'important'); }
-  });
+  // Group measurements before writes so equally crowded cards share each layout.
+  let bands = [...document.querySelectorAll('.tiny .card .band')];
+  for (const b of bands) b.style.removeProperty('font-size');
+  for (let pass = 0; pass < 12 && bands.length; pass++) {
+    bands = bands.filter(b => b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1);
+    const sizes = bands.map(b => parseFloat(getComputedStyle(b).fontSize));
+    bands = bands.filter((b,i) => {
+      if (sizes[i] <= 6.5) return false;
+      b.style.setProperty('font-size', sizes[i] - .5 + 'px', 'important');
+      return true;
+    });
+  }
 }
-addEventListener('resize', () => requestAnimationFrame(fitAll));
+let fitFrame;
+addEventListener('resize', () => { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(fitAll); });
 const SCROLLERS = ['.t-held', '.t-seats', '.t-sets', '.sheet', '.payment-list', '.tlog', '.msgs', '.pickgrid', '.dpanel'];
 function saveScroll() {
   const out = {};
@@ -387,7 +388,7 @@ function gameHTML() {
   let note = '';
   if (V.phase === 'discard' && myTurn) {
     const need = V.hand.length - 7;
-    note = `<div class="t-note warn"><span>Too many cards — pick <b>${need}</b> to discard (${sel.size}/${need})</span><button class="btn small" ${sel.size === need ? '' : 'disabled'} ${on(() => { move({ type: 'discard', cards: [...sel] }); sel.clear(); })}>Discard</button></div>`;
+    note = `<div class="t-note warn"><span>Too many cards — pick <b>${need}</b> to discard (<span id="discard-count">${sel.size}</span>/${need})</span><button class="btn small" ${sel.size === need ? '' : 'disabled'} ${on(() => { move({ type: 'discard', cards: [...sel] }); sel.clear(); })}>Discard</button></div>`;
   } else if (pd && V.needs !== myId) {
     note = `<div class="t-note"><span class="spin"></span>Waiting for <b>${esc(nameOf(V.needs))}</b> to ${pd.stage === 'pay' ? 'pay' : 'respond'}…</div>`;
   } else if (canPlay) {
@@ -480,12 +481,25 @@ function promptHTML(me) {
     const key = pd.uid + '-' + pd.idx; if (key !== payKey) { payKey = key; paySel = new Set(); }
     const items = [...me.bank.map(c => ({ c, g: 'Bank' }))];
     for (const col of ORDER) if (me.sets[col]) { const g = me.sets[col]; [...g.cards, g.house, g.hotel].filter(Boolean).forEach(c => items.push({ c, g: COLORS[col].label + (me.complete.includes(col) ? ' ★' : '') })); }
-    const pay = items.filter(x => x.c.value > 0), tot = sum(pay.filter(x => paySel.has(x.c.id)).map(x => x.c)), ok = tot >= pd.amount || paySel.size === pay.length;
+    const pay = items.filter(x => x.c.value > 0);
+    let tot = sum(pay.filter(x => paySel.has(x.c.id)).map(x => x.c));
+    const ready = () => tot >= pd.amount || paySel.size === pay.length;
+    function togglePayment(c, el) {
+      if (paySel.delete(c.id)) tot -= c.value;
+      else { paySel.add(c.id); tot += c.value; }
+      el.classList.toggle('sel', paySel.has(c.id));
+      const amount = $('.payment .paytotal'), button = $('.payment .opts .primary');
+      amount.textContent = tot + 'M / ' + pd.amount + 'M';
+      amount.classList.toggle('ok', ready());
+      button.disabled = !ready();
+      button.textContent = 'Pay ' + tot + 'M';
+      if (LEARN) tutPaint();
+    }
     const groups = {}; pay.forEach(x => (groups[x.g] = groups[x.g] || []).push(x.c));
     return `<div class="prompt"><div class="sheet payment">${clockHTML('insheet')}<h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay. No change is given.</div><div class="payment-list">${whoPanel(pd.actor, 'Paying')}
-      ${Object.entries(groups).map(([g, cs]) => `<div class="pgroup"><h4>${esc(g)}</h4><div class="pickgrid">${cs.map(c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(() => { paySel.has(c.id) ? paySel.delete(c.id) : paySel.add(c.id); render(); }))).join('')}</div></div>`).join('')}
-      </div><div class="paytotal ${ok ? 'ok' : ''}">${tot}M / ${pd.amount}M</div>
-      <div class="opts"><button class="opt primary" ${ok ? '' : 'disabled style="opacity:.4"'} ${on(() => ok && move({ type: 'pay', cards: [...paySel].filter(id => pay.some(x => x.c.id === id)) }))}>Pay ${tot}M</button></div></div></div>`;
+      ${Object.entries(groups).map(([g, cs]) => `<div class="pgroup"><h4>${esc(g)}</h4><div class="pickgrid">${cs.map(c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(e => togglePayment(c, e.target.closest('.card'))))).join('')}</div></div>`).join('')}
+      </div><div class="paytotal ${ready() ? 'ok' : ''}">${tot}M / ${pd.amount}M</div>
+      <div class="opts"><button class="opt primary" ${ready() ? '' : 'disabled'} ${on(() => ready() && move({ type: 'pay', cards: [...paySel].filter(id => pay.some(x => x.c.id === id)) }))}>Pay ${tot}M</button></div></div></div>`;
   }
   return '';
 }
@@ -531,15 +545,22 @@ function pick(title, sub, groups, cb) { // groups: [{label, cards:[{card, data}]
 // ---------- playing cards ----------
 // big hands split into two rows (phones stack them; wide screens lay them out in one line)
 function handRows(hand) {
-  const card = c => cardHTML(c, sel.has(c.id) ? 'sel' : '', `${on(() => tapHand(c))} tabindex="0" role="button" aria-label="${esc(handLabel(c))}"`);
+  const card = c => cardHTML(c, sel.has(c.id) ? 'sel' : '', `${on(e => tapHand(c, e.target.closest('.card')))} tabindex="0" role="button" aria-label="${esc(handLabel(c))}"`);
   if (hand.length < 7) return hand.map(card).join('');
   const k = Math.ceil(hand.length / 2), rows = [hand.slice(0, k), hand.slice(k)];
   return rows.map(r => `<div class="t-row" style="--k:${r.length}">${r.map(card).join('')}</div>`).join('');
 }
 function handLabel(c) { return c.type === 'money' ? `${c.value}M cash` : c.type === 'prop' ? `${c.name}, property, worth ${c.value}M` : c.type === 'wild' ? 'Wild property card' : `${c.name || 'Card'}, worth ${c.value || 0}M`; }
-function tapHand(c) {
+function tapHand(c, card) {
   const myTurn = V.turn === myId;
-  if (V.phase === 'discard' && myTurn) { sel.has(c.id) ? sel.delete(c.id) : (sel.size < V.hand.length - 7 && sel.add(c.id)); render(); return; }
+  if (V.phase === 'discard' && myTurn) {
+    const need = V.hand.length - 7;
+    if (!sel.delete(c.id) && sel.size < need) sel.add(c.id);
+    card.classList.toggle('sel', sel.has(c.id));
+    $('#discard-count').textContent = sel.size;
+    $('.t-note.warn button').disabled = sel.size !== need;
+    return;
+  }
   const big = cardHTML(c);
   if (!myTurn || V.pending || V.phase !== 'play') return sheet(cname(c) === 'Wild' ? 'Wild card' : esc(c.type === 'money' ? c.value + 'M' : c.name), "It's not your turn to play.", big, []);
   const opts = [];
@@ -866,12 +887,11 @@ function clockHTML(extra = '') {
 }
 // every 100ms: drive the ring, the countdown and the sounds
 setInterval(() => {
-  const rings = document.querySelectorAll('.ring');
   if (!V || !V.deadline || V.winner) { document.body.classList.remove('urgent'); return; }
   if (clockState.dl !== V.deadline) clockState = { dl: V.deadline, last: null, up: false };
   const total = ((lobby.settings && lobby.settings.timer) || 40) * 1000, ms = V.deadline - (Date.now() + clockOff), left = Math.max(0, Math.ceil(ms / 1000)), mine = V.needs === myId;
-  rings.forEach(ring => {
-    ring.querySelector('[data-clock]').textContent = left;
+  document.querySelectorAll('.ring').forEach(ring => {
+    if (left !== clockState.last) ring.querySelector('[data-clock]').textContent = left;
     ring.querySelector('[data-arc]').style.strokeDashoffset = 100 - Math.max(0, Math.min(100, ms / total * 100));
     ring.classList.toggle('low', left <= 10); ring.classList.toggle('crit', left <= 5);
   });
@@ -1180,13 +1200,14 @@ function tutLock(el) {
 function tutPlace() {
   const r = TUT.ring, el = TUT.el, c = TUT.coach; if (!r || !c) return;
   tutLock(el);
-  if (!el || !el.isConnected) { r.style.display = 'none'; } else {
-    const b = el.getBoundingClientRect(), pad = 6;
+  const b = el?.isConnected && el.getBoundingClientRect();
+  if (!b) { r.style.display = 'none'; } else {
+    const pad = 6;
     r.style.display = ''; Object.assign(r.style, { left: b.left - pad + 'px', top: b.top - pad + 'px', width: b.width + pad * 2 + 'px', height: b.height + pad * 2 + 'px' });
   }
   // keep the coach clear of what it points at: below targets up top, above targets down low
-  if (c.classList.contains('docked') || !el || !el.isConnected) { c.style.top = ''; c.style.bottom = ''; return; }
-  const b = el.getBoundingClientRect(), h = c.offsetHeight, mid = document.querySelector('.t-mid');
+  if (c.classList.contains('docked') || !b) { c.style.top = ''; c.style.bottom = ''; return; }
+  const h = c.offsetHeight, mid = document.querySelector('.t-mid');
   if (mid) { // best spot: over the deck/discard in the middle of the table, if that doesn't hide the target
     const m = mid.getBoundingClientRect(), top = Math.max(8, m.top + (m.height - h) / 2);
     if (top + h < b.top - 4 || top > b.bottom + 4) { c.style.top = top + 'px'; c.style.bottom = 'auto'; return; }
@@ -1216,7 +1237,7 @@ if (LEARN) setInterval(() => {
       const html = cardHTML(c, 'sel').replace(/ (fresh|sel)\b/g, '');
       z.innerHTML = html + extra(c); curId = id;
     }
-    anchor = el; place(); z.classList.add('on');
+    anchor = el; if (!press?.hand) place(); z.classList.add('on');
   }
   function place() {
     if (!anchor || !anchor.isConnected) return;
@@ -1230,7 +1251,7 @@ if (LEARN) setInterval(() => {
   }
   function hide() { z.classList.remove('on'); curId = null; anchor = null; }
   const target = e => e.target.closest && e.target.closest('[data-cid]');
-  document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const t = target(e); t ? show(t) : hide(); });
+  document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const t = target(e); if (t !== anchor) t ? show(t) : hide(); });
   document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') last = [e.clientX, e.clientY]; }, { passive: true });
   document.addEventListener('pointerleave', hide);
   // after a redraw the card under the mouse is a new element: re-point the preview at it

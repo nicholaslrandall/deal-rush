@@ -155,6 +155,7 @@ input.txt:focus{border-color:var(--gold)}
 @media (min-width:820px){.prompt{align-items:center}.prompt .sheet{transform:none;top:auto}}
 .paytotal{font-family:'Archivo Black';font-size:28px;text-align:center;margin:6px 0 12px}
 .paytotal.ok{color:#4ade80}
+.payment .opt.primary:disabled{opacity:.4}
 .waitbar{margin:0 12px 6px;background:rgba(0,0,0,.35);border-radius:12px;padding:9px 12px;font-size:13px;font-weight:700;display:flex;gap:8px;align-items:center}
 .spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite;flex:none}
 .discardbar{margin:0 12px 6px;background:#e03131;border-radius:12px;padding:9px 12px;font-size:14px;font-weight:800;display:flex;gap:8px;align-items:center;justify-content:space-between}
@@ -194,14 +195,7 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 @keyframes up2{30%{color:#4ade80;transform:scale(1.25)}}
 @keyframes dn2{30%{color:#ff6b6b;transform:scale(.85)}}
 .osets{display:flex;flex-wrap:wrap;gap:6px;min-height:34px;align-items:flex-end}
-.ms{position:relative;display:flex;align-items:flex-end;padding:3px 4px 14px;border-radius:7px;background:rgba(0,0,0,.25)}
-.ms i{width:15px;height:22px;border-radius:3px;background:var(--bg);border:1.5px solid #fff;margin-right:-7px;box-shadow:0 1px 3px rgba(0,0,0,.5)}
-.ms i:last-of-type{margin-right:0}
-.ms i.fresh{animation:popin .5s cubic-bezier(.2,1.6,.4,1)}
-.ms em{font-style:normal;font-size:11px;margin-left:2px}
-.ms span{position:absolute;bottom:1px;left:0;right:0;text-align:center;font-size:9px;font-weight:800;color:var(--muted)}
-.ms.full{background:rgba(255,207,63,.22);box-shadow:0 0 0 1.5px var(--gold)}
-.ms.full span{color:var(--gold)}
+
 .obank{display:flex;flex-wrap:wrap;gap:3px;margin-top:6px;min-height:16px}
 .coin{width:17px;height:17px;border-radius:50%;font-size:9px;font-weight:900;display:flex;align-items:center;justify-content:center;background:var(--mb);color:var(--mc);border:1.5px solid var(--mc)}
 
@@ -352,7 +346,7 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 .opp{max-width:none;min-width:0}
 .opp.needs{border-color:#fff}
 .oname{overflow:hidden;text-overflow:ellipsis}
-.ms i{width:18px;height:26px;font-style:normal;font-size:10px;font-weight:900;color:#fff;display:flex;align-items:flex-start;justify-content:center;padding-top:2px;text-shadow:0 1px 2px #000,0 0 3px #000;margin-right:-4px}
+
 .status{flex-wrap:nowrap;min-width:0}
 .turnpill{min-width:0;overflow:hidden;text-overflow:ellipsis}
 
@@ -386,9 +380,8 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 /* screen-level moods */
 body::before{transition:filter .4s}
 body.myturn #app::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:30;box-shadow:inset 0 0 0 3px rgba(255,207,63,.7),inset 0 0 60px rgba(255,207,63,.25);animation:edge 2s ease-in-out infinite}
-@keyframes edge{50%{box-shadow:inset 0 0 0 3px rgba(255,207,63,.35),inset 0 0 30px rgba(255,207,63,.1)}}
-body.urgent #app::after{box-shadow:inset 0 0 0 5px rgba(255,60,60,.9),inset 0 0 120px rgba(255,0,0,.45);animation:edge2 .5s ease-in-out infinite}
-@keyframes edge2{50%{box-shadow:inset 0 0 0 5px rgba(255,60,60,.4),inset 0 0 60px rgba(255,0,0,.2)}}
+@keyframes edge{50%{opacity:.46}}
+body.urgent #app::after{box-shadow:inset 0 0 0 5px rgba(255,60,60,.9),inset 0 0 120px rgba(255,0,0,.45);animation-duration:.5s}
 body.robbed #app{animation:robbed 1.8s}
 @keyframes robbed{0%,100%{filter:none}15%{filter:saturate(2) hue-rotate(-20deg) brightness(.7)}}
 .shake{animation:shk .6s cubic-bezier(.36,.07,.19,.97)}
@@ -472,14 +465,11 @@ body.robbed #app{animation:robbed 1.8s}
 
 /* opponents: bigger, readable property chips with values */
 .opps{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
-.ms{padding:4px 5px 16px;gap:0}
-.ms i{width:30px;height:42px;font-size:15px;padding-top:4px;border-radius:5px;border-width:2px;margin-right:-10px}
-.ms i:last-of-type{margin-right:0}
-.ms span{font-size:10px;bottom:2px}
+
 .coin{width:22px;height:22px;font-size:11px}
 .oname{font-size:16px}
 .ometa{font-size:13px}
-@media (max-width:520px){.ms i{width:26px;height:36px;font-size:13px;margin-right:-9px}.opps{grid-template-columns:repeat(2,minmax(0,1fr))}.opps.n1{grid-template-columns:1fr}}
+@media (max-width:520px){.opps{grid-template-columns:repeat(2,minmax(0,1fr))}.opps.n1{grid-template-columns:1fr}}
 
 /* timer ring: inline in the deck row, and inside pop-ups */
 .ring{position:relative;right:auto;top:auto;bottom:auto;flex:none;margin-left:6px}
@@ -509,7 +499,7 @@ body.robbed #app{animation:robbed 1.8s}
 .gwrap .game{grid-template-rows:auto auto minmax(150px,1fr) auto}
 .handwrap{position:sticky;bottom:0;z-index:6;background:linear-gradient(to top,rgba(6,30,22,.97),rgba(8,38,28,.9));backdrop-filter:blur(8px)}
 .hand{--cw:clamp(88px,min(12.5cqw,16.5vh),150px);padding-top:14px}
-.ms i{height:clamp(30px,5.6vh,42px);width:clamp(22px,4vh,30px);font-size:clamp(11px,1.9vh,15px)}
+
 .opp{padding:8px 10px}
 .ometa{margin:2px 0 5px}
 .stabs+.phead{display:none}
@@ -525,8 +515,7 @@ body.robbed #app{animation:robbed 1.8s}
   .opp .osets{grid-column:2;grid-row:1/3;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;align-items:center;min-height:0;gap:5px}
   .opp .osets::-webkit-scrollbar{display:none}
   .opp .obank{display:none}
-  .opp .ms{flex:none}
-  .ms i{width:24px;height:34px;font-size:13px;margin-right:-8px}
+
   .hand{--cw:clamp(80px,14vh,104px)}
   .table{padding:4px 12px 10px}
 }
