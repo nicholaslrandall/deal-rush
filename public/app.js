@@ -631,7 +631,7 @@ function effects() {
   if (V.hand.length > (SFX.lastHand ?? 99)) SFX.play('deal', V.hand.length - SFX.lastHand);
   SFX.lastHand = V.hand.length;
   if (V.turn !== lastTurn) { const was = lastTurn; lastTurn = V.turn; if (was !== null && V.turn === myId && !V.winner) { const sp = document.getElementById('spot'), busy = sp && sp.classList.contains('show'); setTimeout(() => { banner('Your turn'); SFX.play('turn'); }, busy ? 300 : 0); } }
-  if (V.winner && V.winner !== lastWinner) { lastWinner = V.winner; confetti(V.winner === myId ? 160 : 60); SFX.play(V.winner === myId ? 'win' : 'lose_game'); }
+  if (V.winner && V.winner !== lastWinner) { lastWinner = V.winner; if (!LEARN) window.NexusCoins?.afterGame("deal-rush"); confetti(V.winner === myId ? 160 : 60); SFX.play(V.winner === myId ? 'win' : 'lose_game'); }
   if (!V.winner) lastWinner = null;
 }
 let spotUntil = 0, prevDeck = null;

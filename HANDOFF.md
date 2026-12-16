@@ -2,6 +2,12 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-15 · Claude (Nexus coin pop-up)
+- **State:** live and working.
+- **Changed:** one line on the end screen: `window.NexusCoins?.afterGame('deal-rush')`. The hub's `/js/access.js` loads `/js/coin-drop.js`, which asks the hub what the match paid and shows "+N coins". All logic lives in nicks-nexus; see its HANDOFF.
+- **Left alone:** the uncommitted UI edits already in this working tree (from a Codex/Astra session around 16:06–16:10) are not part of this commit and are still unstaged.
+- **In progress:** nothing.
+
 ## 2026-12-15 · Claude (Astra QA fixes)
 - **State:** live and working. Astra QA targeted pass (items 1–9), finished. Full status in the session report and `nicks-nexus/qa/astra-fixes/` (before/after shots).
 - **Changed (9109311):** tutorial step 4 now says "Tap the 2M cash card". The target card is raised and fully tappable; other hand cards and off-step sheet options are blocked. The coach text switches while a sheet is open. Sheets scroll their target into view. Hand cards are focusable buttons (Enter/Space). Passive tutorial steps lock the table from Tab. Phone hands of 7+ cards use two rows (about 66px per card at 375 instead of 30). 44px Skip, chips and coach buttons.
