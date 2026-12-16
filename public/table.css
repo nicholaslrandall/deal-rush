@@ -610,3 +610,6 @@ body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transp
  .home .btn.learn{padding:8px 12px}
  .home .fan{--cw:74px;height:118px;margin-block:2px 6px}
 }
+
+/* Keyboard focus: the browser's thin default ring disappears on the green felt, so match the cards' gold ring */
+:where(button,a,input,select,textarea,[tabindex]):focus-visible{outline:3px solid #ffcf3f;outline-offset:2px}

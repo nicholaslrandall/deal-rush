@@ -2,6 +2,13 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-15 · Claude (accessibility and wording QA pass)
+- **State:** live and working.
+- **Fixed:** gold 3px keyboard focus ring on every control (the browser default vanished on the felt); room code and chat inputs got labels.
+- **Known and left:** hand-card descriptions are tiny on phones (names stay readable; the menu/options sheet repeats the text).
+- **Wording rule:** computer players are "bots" everywhere players can see (Deal Rush, card tables, Isle Rush, Hearthlands). Code comments may still say computer.
+- **In progress:** nothing.
+
 ## 2026-12-15 · Codex / Astra (classic two-color wilds)
 - Restored the original Deal Rush colored markers, independent rent ladders and full-set badges. Equal grid columns reserve the entire right ladder. Kept enlarged preview sizing and the glass lobby.
 - Signed-in Chrome emulation checked 7 pairs × 8 widths, plus the 320 × 568 action sheet. Local rollback tag pre-wild-restore-a8eea21. No unfinished edits. Physical Safari still untested.

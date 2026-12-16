@@ -312,7 +312,7 @@ function homeHTML() {
       <button class="btn primary" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: botCount, diff: botDiff, start: true }); })}>Play now</button></div>
     <div class="panel"><h3>Play with friends</h3>
       <button class="btn red" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: 0 }); })}>Create a room</button>
-      <div class="row"><input id="code" class="txt" maxlength="4" placeholder="CODE" style="text-transform:uppercase;text-align:center;letter-spacing:.2em">
+      <div class="row"><input id="code" class="txt" maxlength="4" aria-label="Room code" placeholder="CODE" style="text-transform:uppercase;text-align:center;letter-spacing:.2em">
       <button class="btn" ${on(() => { const c = $('#code').value.trim().toUpperCase(); if (c.length === 4) send({ t: 'join', code: c, name: getName() }); else toast('Enter the 4-letter code'); })}>Join</button></div>
       <div class="hint">Create a room, send the link, and add bots to fill empty seats.</div></div>
     <button class="btn" style="background:none;color:var(--muted)" ${on(showRules)}>How to play</button>
@@ -847,7 +847,7 @@ function chatPanel() {
   return `<div class="phead"><b>💬 Chat</b>${WIDE() ? '' : `<button class="x" ${on(() => { drawer = null; render(); })}>✕</button>`}</div>
     <div class="msgs" data-autoscroll>${msgsHTML()}</div>
     <div class="emotes">${EMOTES.map(e => `<button ${on(() => sendChat(e))}>${e}</button>`).join('')}</div>
-    <div class="chatbar"><input id="chatin" class="txt" maxlength="160" placeholder="Message…" value="${esc(chatDraft)}" autocomplete="off"><button class="btn small primary" ${on(() => sendChat())}>Send</button></div>`;
+    <div class="chatbar"><input id="chatin" class="txt" maxlength="160" aria-label="Chat message" placeholder="Message…" value="${esc(chatDraft)}" autocomplete="off"><button class="btn small primary" ${on(() => sendChat())}>Send</button></div>`;
 }
 function logPanel() {
   return `<div class="phead"><b>📜 Turn log</b><span class="tn">Turn ${V.turnNo || 1}</span>${WIDE() ? '' : `<button class="x" ${on(() => { drawer = null; render(); })}>✕</button>`}</div>
