@@ -2,6 +2,10 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-16 · ChatGPT / Codex (game performance)
+- Update selection and totals in place, batch label fitting, fade the turn glow, remove the unused miniSet renderer and styles.
+- npm test passed. Payment, discard, tutorial, 500 bot games with no stalls. Payment selections averaged ~0.2 ms vs ~4.3 ms on a local fixture. Local muted browser checks included 375×812, 1366×768 and 1920×1080. No unfinished work. Next verify on physical high-refresh displays and iPhone Safari. Test browser limited to 60 Hz.
+
 ## 2026-12-15 · Claude (accessibility and wording QA pass)
 - **State:** live and working.
 - **Fixed:** gold 3px keyboard focus ring on every control (the browser default vanished on the felt); room code and chat inputs got labels.
