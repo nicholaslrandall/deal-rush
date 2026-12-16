@@ -128,23 +128,9 @@ function handle(m) {
 let toastT; function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
 
 // ---------- card rendering ----------
-function rentTable(color) {
+function rentTable(color, compact) {
   const k = COLORS[color];
-  return `<div class="rents" style="--b:${k.hex}">${k.rent.map((r, i) => `<div class="rr ${i === k.rent.length - 1 ? 'full' : ''}"><span class="n">${'<i></i>'.repeat(i + 1)}</span><span class="dl"></span><b class="${k.dark ? 'dark' : ''}">${r}M</b></div>`).join('')}</div>`;
-}
-// Share counts so the longest rent ladder always fits inside the card.
-function wildRents(a, b) {
-  const cell = (k, i) => {
-    const amount = k.rent[i];
-    if (amount == null) return '<td class="missing">—</td>';
-    return `<td${i === k.rent.length - 1 ? ' class="complete"' : ''}>${amount}M</td>`;
-  };
-  const heading = k => `<th scope="col" style="--stripe:${k.hex}">${esc(k.label)}</th>`;
-  return `<div class="rent-wrap"><table class="wild-rents" aria-label="Rent by property count">
-    <thead><tr><th scope="col" aria-label="Properties">#</th>${heading(a)}${heading(b)}</tr></thead>
-    <tbody>${Array.from({length:Math.max(a.rent.length,b.rent.length)}, (_,i) =>
-      `<tr><th scope="row">${i+1}</th>${cell(a,i)}${cell(b,i)}</tr>`).join('')}</tbody>
-  </table></div>`;
+  return `<div class="rents" role="group" aria-label="${esc(k.label)} rent" style="--b:${k.hex}">${k.rent.map((r, i) => `<div class="rr ${i === k.rent.length - 1 ? 'full' : ''}"><span class="n">${compact ? `<i></i>×${i + 1}` : '<i></i>'.repeat(i + 1)}</span><span class="dl"></span><b class="${k.dark ? 'dark' : ''}">${r}M</b></div>`).join('')}</div>`;
 }
 function cardHTML(c, cls = '', attrs = '') {
   if (c.id) { if (!firstPaint && !seen.has(c.id) && !/sel/.test(cls)) cls += ' fresh'; seenNext.add(c.id); CARDS.set(c.id, c); if (!/data-cid/.test(attrs)) attrs += ` data-cid="${esc(c.id)}"`; }
@@ -156,10 +142,9 @@ function cardHTML(c, cls = '', attrs = '') {
     return `<div class="card prop ${cls}" ${attrs}><div class="inner">${v}<div class="band ${k.dark ? 'dark' : ''}" style="--b:${k.hex};font-size:${fitName(c.name)}em">${esc(c.name)}</div>${rentTable(c.colors[0])}<div class="rl">Rent</div></div></div>`;
   }
   if (c.type === 'wild') {
-    const placed = c.color && !c.any ? `<span class="placedtag">${COLORS[c.color].label}</span>` : '';
     if (c.any) return `<div class="card wild ${cls}" ${attrs}><div class="inner"><div class="band rainbow" style="padding-left:.2em;text-shadow:0 1px 2px #000">Wild</div><div class="desc" style="margin:auto">Property wild card. Use as any color.<br><br>No cash value.</div>${c.color ? `<span class="placedtag">${COLORS[c.color].label}</span>` : ''}</div></div>`;
     const [a, b] = c.colors, A = COLORS[a], B = COLORS[b];
-    return `<div class="card wild ${cls}" ${attrs}><div class="inner">${v}<div class="band" style="--b:linear-gradient(100deg,${A.hex} 50%,${B.hex} 50%);text-shadow:0 1px 2px rgba(0,0,0,.6)">Wild</div>${wildRents(A,B)}<div class="wildtag">${c.color ? esc(COLORS[c.color].label) + " · RENT" : "RENT"}</div></div></div>`;
+    return `<div class="card wild ${cls}" ${attrs}><div class="inner">${v}<div class="band" style="--b:linear-gradient(100deg,${A.hex} 50%,${B.hex} 50%);text-shadow:0 1px 2px rgba(0,0,0,.6)">Wild</div><div class="wildbody">${rentTable(a, true)}${rentTable(b, true)}</div><div class="wildtag">${c.color ? esc(COLORS[c.color].label) : 'PROPERTY WILD'}</div></div></div>`;
   }
   if (c.type === 'rent') {
     const bg = c.any ? 'class="circ rainbow"' : `class="circ" style="background:linear-gradient(135deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)"`;

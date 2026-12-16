@@ -2,6 +2,10 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-15 · Codex / Astra (classic two-color wilds)
+- Restored the original Deal Rush colored markers, independent rent ladders and full-set badges. Equal grid columns reserve the entire right ladder. Kept enlarged preview sizing and the glass lobby.
+- Signed-in Chrome emulation checked 7 pairs × 8 widths, plus the 320 × 568 action sheet. Local rollback tag pre-wild-restore-a8eea21. No unfinished edits. Physical Safari still untested.
+
 ## 2026-12-15 · Codex / Astra (mobile glass pass)
 - Replaced the two competing rent ladders with a shared count column and named rent columns in cardHTML. Confirmed values and fit on all seven combinations across eight sizes. Checked the enlarged Green/Railroad sheet at 320 × 568. Glass controls and a compact identity strip bring Play now into view at 375 × 812.
 - Local signed-in Chrome checks at 375 × 812 and overflow checks at 320, 375, 430, 1366 and 1920. Before/after in Astra-QA/beauty/Mobile-comparison.html outside Git. Local rollback tag `pre-beauty-855a0ec`. No unfinished edits. Physical Safari remains untested.

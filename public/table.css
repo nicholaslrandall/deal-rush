@@ -564,19 +564,17 @@ body:has(.prompt, #modal.open) :is(#spot,.fxword,.banner,.flycard) { display:non
  .home>.nx-home,.home>.dr-social,.home .panel,.t-top,.t-handbar,#modal .sheet,.prompt .sheet{background:#0b362e;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
 
-/* Fixed proportions work in the fan, hold preview and action sheet. */
-.card.wild:has(.wild-rents) .band{min-height:2.35em;margin:.2em;padding-block:.15em}
-.card.wild .rent-wrap{flex:1;display:grid;align-items:center;padding-inline:.12em;min-height:0}
-.card.wild .wild-rents{width:100%;table-layout:fixed;border-collapse:collapse;font:800 .92em/1.12 system-ui;color:#172435;font-variant-numeric:tabular-nums}
-.wild-rents :is(th,td){text-align:center;padding:.11em 0}
-.wild-rents th:first-child{width:18%;color:#445265}
-.wild-rents thead th{font-size:.68em;height:2.7em;line-height:1.06;overflow-wrap:anywhere;border-bottom:.38em solid var(--stripe,#90979f)}
-.wild-rents tr>*+*{border-left:.06em solid #d2d6d8}
-.wild-rents tbody tr:nth-child(odd){background:#e8edf1}
-.wild-rents .complete{background:#18332d;color:white}
-.wild-rents .missing{color:#667482}
-.card.wild .wildtag{letter-spacing:.04em;padding:.1em 0 .4em;color:#36473e}
-.big .card.wild:has(.wild-rents){--cw:min(190px,55vw,34dvh)}
+/* Each rent ladder owns half the card. Only the dotted leader can shrink. */
+.card.wild .wildbody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-height:0}
+.wildbody .rents{min-width:0;padding:.2em .18em;gap:.42em}
+.wildbody .rr{font:800 .8em/1.3 system-ui;white-space:nowrap;font-variant-numeric:tabular-nums;color:#211d19}
+.wildbody .rr .n{align-items:center;gap:.08em;font-size:.91em}
+.wildbody .rr .n i{width:.5em;height:.9em}
+.wildbody .rr .dl{min-width:0;margin:0 .1em .15em}
+.wildbody .rr b{font-weight:900;padding:0 .12em}
+.wildbody .rr.full b:not(.dark){text-shadow:0 1px 2px #0008}
+.card.wild .wildtag{letter-spacing:.08em;color:#454039}
+.big .card.wild:has(.wildbody){--cw:min(190px,55vw,34dvh)}
 
 /* Prism edges and frosted controls */
 body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transparent 42%),radial-gradient(ellipse at 95% 52%,#246747,transparent 43%),repeating-linear-gradient(130deg,#ffffff08 0 1px,transparent 1px 9px),#04251e}
