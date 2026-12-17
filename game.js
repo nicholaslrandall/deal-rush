@@ -27,6 +27,12 @@ const ACTIONS = {
 
 const sum = a => a.reduce((s, c) => s + (c ? c.value || 0 : 0), 0);
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// Spell out what a payment was made of, so a bill paid with property (not cash) is clear in the log.
+function paidWith(cards) {
+  const cash = sum(cards.filter(c => c.type !== 'prop' && c.type !== 'wild' && !(c.type === 'action' && (c.action === 'house' || c.action === 'hotel'))));
+  const rest = cards.filter(c => c.type === 'prop' || c.type === 'wild' || c.action === 'house' || c.action === 'hotel').map(c => `${label(c)} ${c.value}M`);
+  return [cash ? `${cash}M from bank` : '', ...rest].filter(Boolean).join(' + ') || 'nothing';
+}
 function label(c) { return c.type === 'money' ? c.value + 'M' : c.type === 'prop' ? c.name : c.type === 'wild' ? 'a Wild' : c.type === 'rent' ? 'Rent' : c.name; }
 
 function buildDeck() {
@@ -258,7 +264,7 @@ class Game {
     if (pd.kind === 'pay') {
       const pay = this.payable(t), tot = sum(pay);
       if (!tot) { this.say(`${t.name} has nothing to pay`); pd.idx++; return false; }
-      if (tot <= pd.amount) { this.fxPush({ kind: 'pay', from: t.id, to: a.id, amount: tot, cards: pay.slice(0, 8) }); this.transfer(t, a, pay.map(c => c.id)); this.say(`${t.name} paid everything they had (${tot}M)`); pd.idx++; this.checkWin(); return false; }
+      if (tot <= pd.amount) { this.fxPush({ kind: 'pay', from: t.id, to: a.id, amount: tot, cards: pay.slice(0, 8) }); this.transfer(t, a, pay.map(c => c.id)); this.say(`${t.name} paid everything they had (${tot}M: ${paidWith(pay)})`); pd.idx++; this.checkWin(); return false; }
       pd.stage = 'pay'; return true;
     }
     if (pd.kind === 'sly') { const c = this.removePlaced(t, pd.take); if (c) { this.place(a, c, c.color); this.fxPush({ kind: 'steal', from: t.id, to: a.id, cards: [c] }); } this.say(`${a.name} swiped it`); }
@@ -286,7 +292,7 @@ class Game {
     if (tot < pd.amount && sel.length < all.length) return `You need to pay at least ${pd.amount}M`;
     const a = this.P(pd.actor);
     this.fxPush({ kind: 'pay', from: p.id, to: a.id, amount: tot, cards: sel.slice(0, 8) }); this.transfer(p, a, sel.map(c => c.id));
-    this.say(`${p.name} paid ${a.name} ${tot}M`);
+    this.say(`${p.name} paid ${a.name} ${tot}M (${paidWith(sel)})`);
     pd.idx++; this.checkWin(); if (this.phase === 'over') return;
     this.advance();
   }

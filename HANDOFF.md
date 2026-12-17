@@ -2,6 +2,13 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-17 · Claude (rent and payment audit)
+- **State:** live and working.
+- **Checked:** Nick asked whether bots pay rent correctly. 3,000 bot games (25k rent bills, 70k payments) audited: rent always matched the ladder (x2 Double Up, +3 house, +4 hotel), nobody underpaid while holding value, value moved 1:1. No engine bug found.
+- **Changed:** payment log lines now itemize what was paid, e.g. "Bot Ava paid Nick 5M (3M from bank + Rose Court 2M)". Bots paying with property while their Bank shows 0M looked like invented money.
+- **Added:** `test/payments.test.js` (in `npm test`) re-runs the audit over 400 games.
+- **In progress:** nothing.
+
 ## 2026-12-16 · ChatGPT / Codex (game performance)
 - Update selection and totals in place, batch label fitting, fade the turn glow, remove the unused miniSet renderer and styles.
 - npm test passed. Payment, discard, tutorial, 500 bot games with no stalls. Payment selections averaged ~0.2 ms vs ~4.3 ms on a local fixture. Local muted browser checks included 375×812, 1366×768 and 1920×1080. No unfinished work. Next verify on physical high-refresh displays and iPhone Safari. Test browser limited to 60 Hz.
