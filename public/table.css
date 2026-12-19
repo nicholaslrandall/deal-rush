@@ -644,3 +644,43 @@ body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transp
   color:#151b1d; background:#ffe499; font:900 12px/17px system-ui;
 }
 .table-styles button:is(:focus-visible,:hover) { outline:2px solid white; outline-offset:1px; }
+
+/* Each illustration sheet contains fifteen equally sized scenes. */
+.deck-art, .deck-art span { display:none }
+[data-theme="stars"] { --deck:url(stars-deck.svg); --trim:#86defd; --stock:#102442 }
+[data-theme="realms"] { --deck:url(realms-deck.svg); --trim:#ffda88; --stock:#18362e }
+[data-theme="magic"] { --deck:url(magic-deck.svg); --trim:#f5c682; --stock:#302043 }
+[data-theme="stars"] .art-stars,
+[data-theme="realms"] .art-realms,
+[data-theme="magic"] .art-magic {
+  display:block; width:100%; padding:.32em 0 .18em; text-align:center;
+  font:900 .79em/1.1 system-ui; letter-spacing:-.025em;
+  color:white; background:linear-gradient(transparent,#070a14ed 35%); text-shadow:0 1px 2px #000;
+}
+[data-theme="realms"] .art-realms, [data-theme="magic"] .art-magic { font-family:Georgia,serif; font-size:.87em }
+html[data-theme]:not([data-theme="classic"]) .card {
+  border-color:var(--trim); background:var(--stock);
+  .inner { background:#fff8e6; border-color:var(--trim) }
+  .deck-art {
+    display:flex; align-items:flex-end; flex:1 1 auto; min-height:0;
+    background:var(--stock) var(--deck) center calc(var(--row) * 100% / 14) / 100% 1500% no-repeat;
+  }
+  .band { margin:0; border-radius:0; flex:none }
+  .rents { flex:none; gap:.1em; padding-block:.18em; line-height:1.1 }
+  .rl { display:none }
+  .wildbody { flex:none }
+  .wildbody .rents { flex:1 }
+  .actlbl, .circ small { display:none }
+  .circ {
+    width:100%; flex:none; aspect-ratio:auto; margin:0; border-radius:0;
+    padding:.32em 0; box-shadow:none;
+  }
+  .desc { min-height:0; padding:.48em; color:#251f18; text-shadow:none; line-height:1.15 }
+  &.action .circ { background:var(--a); color:white; text-shadow:0 1px 2px #222 }
+  &.money .cv { background:#fff }
+  .mcirc {
+    margin:0; width:100%; aspect-ratio:auto; border:0; border-radius:0;
+    padding:.35em 0; background:var(--mb); color:#191823; font-family:system-ui; font-weight:900;
+  }
+}
+html[data-theme]:not([data-theme="classic"]) .card.money .cv.br { display:none }

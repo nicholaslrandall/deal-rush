@@ -152,26 +152,72 @@ function rentTable(color, compact) {
   const k = COLORS[color];
   return `<div class="rents" role="group" aria-label="${esc(k.label)} rent" style="--b:${k.hex}">${k.rent.map((r, i) => `<div class="rr ${i === k.rent.length - 1 ? 'full' : ''}"><span class="n">${compact ? `<i></i>×${i + 1}` : '<i></i>'.repeat(i + 1)}</span><span class="dl"></span><b class="${k.dark ? 'dark' : ''}">${r}M</b></div>`).join('')}</div>`;
 }
+// Keep the shared game names on the cards so logs and tutorial prompts still match.
+const deckTitles = {
+  stars: [
+    'Dust Port','Twin Suns','Frost Base','Ice Moon','Polar Dock','Nova City','Ion Reef','Star Bazaar',
+    'Solar Forge','Rust Belt','Dune Spire','Red Fleet','Lava Core','Siege Moon','Sun Gate','Sky Palace','Gold Orbit',
+    'Vine Moon','Jade Base','Rain Spire','Void Keep','Night Star','Rift Run','Ion Route','Warp Lane','Star Rail','Flux Core','Tide Plant',
+    'Fleet Raid','Deflect','Tractor Ray','Mind Trick','Bounty','Rebel Feast','Supply Run','Outpost','Star Fort','Overdrive',
+    'Dock Fees','Hyperjump','Credits'
+  ],
+  realms: [
+    'Hill End','Oak Hollow','Frost Pass','Ice Reach','North Crag','Rose Vale','Briar Hall','Fey Court',
+    'Forge Hill','Ore Gate','Copper Tor','Ash Mount','Fire Keep','Red Gorge','Dawn Hall','Sun Fields','Crown Hill',
+    'Old Wood','Moss Vale','Elder Tree','Moon Keep','Star Haven','North Way','East Road','South Pass','West Ford','Mill Falls','Deep Well',
+    'Lay Siege','Ward','Pilfer','Barter','Tribute','Great Feast','Quest Loot','Cottage','Citadel','War Levy',
+    'Land Dues','Waystone','Crowns'
+  ],
+  magic: [
+    'Owl Lane','Wick Alley','Ice Tower','Frost Lake','Snow Keep','Pixie Court','Rose Wand','Charm Hall',
+    'Brew Lab','Ember Inn','Flame Loft','Hex Tower','Drake Pit','Fire Hall','Sun Court','Bell Tower','Gold Vault',
+    'Herb Hall','Fae Wood','Ivy House','Star Tower','Moon Lake','Owl Post','East Arch','Night Bus','Mist Train','Rune Mill','Dew Well',
+    'Vault Hex','Counterspell','Summon','Transmute','Jinx','Yule Ball','Book Hunt','Dormitory','Great Hall','Twin Spell',
+    'Tuition','Shapeshift','Gold Coins'
+  ]
+};
+const deckKeys = [
+  'Mudlark Lane', 'Cobble Row',
+  'Seaside Walk', 'Harbor View', 'Gull Street',
+  'Rose Court', 'Peony Place', 'Blossom Avenue',
+  'Ember Road', 'Copper Way', 'Marigold Street',
+  'Cardinal Blvd', 'Ruby Square', 'Scarlet Strand',
+  'Sunburst Avenue', 'Goldleaf Row', 'Lemon Grove',
+  'Fernwood Drive', 'Ivy Terrace', 'Evergreen Park',
+  'Sapphire Heights', 'Midnight Bay',
+  'North Line', 'East Line', 'South Line', 'West Line',
+  'Power Works', 'Water Works',
+  'dealbreaker','nope','sly','forced','debt','birthday','passgo','house','hotel','doublerent',
+  'rent','wild','money'
+];
+function deckArt(c) {
+  const key = c.type === 'prop' ? c.name : c.action || c.type;
+  const index = deckKeys.indexOf(key);
+  const row = c.type === 'prop' ? ORDER.indexOf(c.colors[0]) :
+    ({ rent: 11, wild: 12, money: 13, nope: 14, house: 0, hotel: 7, birthday: 5, debt: 13, passgo: 8, doublerent: 11, forced: 12 })[key] ?? 10;
+  return `<div class="deck-art" style="--row:${row}">${Object.entries(deckTitles).map(([id, titles]) =>
+    `<span class="art-${id}">${esc(titles[index] || c.name || '')}</span>`).join('')}</div>`;
+}
 function cardHTML(c, cls = '', attrs = '') {
   if (c.id) { if (!firstPaint && !seen.has(c.id) && !/sel/.test(cls)) cls += ' fresh'; seenNext.add(c.id); CARDS.set(c.id, c); if (!/data-cid/.test(attrs)) attrs += ` data-cid="${esc(c.id)}"`; }
   const v = c.value ? `<div class="cv">${c.value}M</div>` : '';
   if (c.type === 'money')
-    return `<div class="card money m${c.value} ${cls}" ${attrs}><div class="inner"><div class="cv">${c.value}M</div><div class="mcirc"><b>${c.value}</b><small>M</small></div><div class="cv br">${c.value}M</div></div></div>`;
+    return `<div class="card money m${c.value} ${cls}" ${attrs}><div class="inner"><div class="cv">${c.value}M</div>${deckArt(c)}<div class="mcirc"><b>${c.value}</b><small>M</small></div><div class="cv br">${c.value}M</div></div></div>`;
   if (c.type === 'prop') {
     const k = COLORS[c.colors[0]];
-    return `<div class="card prop ${cls}" ${attrs}><div class="inner">${v}<div class="band ${k.dark ? 'dark' : ''}" style="--b:${k.hex};font-size:${fitName(c.name)}em">${esc(c.name)}</div>${rentTable(c.colors[0])}<div class="rl">Rent</div></div></div>`;
+    return `<div class="card prop ${cls}" ${attrs}><div class="inner">${v}<div class="band ${k.dark ? 'dark' : ''}" style="--b:${k.hex};font-size:${fitName(c.name)}em">${esc(c.name)}</div>${deckArt(c)}${rentTable(c.colors[0])}<div class="rl">Rent</div></div></div>`;
   }
   if (c.type === 'wild') {
-    if (c.any) return `<div class="card wild ${cls}" ${attrs}><div class="inner"><div class="band rainbow" style="padding-left:.2em;text-shadow:0 1px 2px #000">Wild</div><div class="desc" style="margin:auto">Property wild card. Use as any color.<br><br>No cash value.</div>${c.color ? `<span class="placedtag">${COLORS[c.color].label}</span>` : ''}</div></div>`;
+    if (c.any) return `<div class="card wild ${cls}" ${attrs}><div class="inner"><div class="band rainbow" style="padding-left:.2em;text-shadow:0 1px 2px #000">Wild</div>${deckArt(c)}<div class="desc" style="margin:auto">Property wild card. Use as any color.<br><br>No cash value.</div>${c.color ? `<span class="placedtag">${COLORS[c.color].label}</span>` : ''}</div></div>`;
     const [a, b] = c.colors, A = COLORS[a], B = COLORS[b];
-    return `<div class="card wild ${cls}" ${attrs}><div class="inner">${v}<div class="band" style="--b:linear-gradient(100deg,${A.hex} 50%,${B.hex} 50%);text-shadow:0 1px 2px rgba(0,0,0,.6)">Wild</div><div class="wildbody">${rentTable(a, true)}${rentTable(b, true)}</div><div class="wildtag">${c.color ? esc(COLORS[c.color].label) : 'PROPERTY WILD'}</div></div></div>`;
+    return `<div class="card wild ${cls}" ${attrs}><div class="inner">${v}<div class="band" style="--b:linear-gradient(100deg,${A.hex} 50%,${B.hex} 50%);text-shadow:0 1px 2px rgba(0,0,0,.6)">Wild</div>${deckArt(c)}<div class="wildbody">${rentTable(a, true)}${rentTable(b, true)}</div><div class="wildtag">${c.color ? esc(COLORS[c.color].label) : 'PROPERTY WILD'}</div></div></div>`;
   }
   if (c.type === 'rent') {
     const bg = c.any ? 'class="circ rainbow"' : `class="circ" style="background:linear-gradient(135deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)"`;
-    return `<div class="card rent ${cls}" ${attrs}><div class="inner">${v}<div class="actlbl" style="color:#999">ACTION</div><div ${bg}><b>RENT</b></div><div class="desc">${c.any ? 'One player pays you rent for any color you own.' : 'All players pay rent for one of these colors.'}</div></div></div>`;
+    return `<div class="card rent ${cls}" ${attrs}><div class="inner">${v}<div class="actlbl" style="color:#999">ACTION</div>${deckArt(c)}<div ${bg}><b>RENT</b></div><div class="desc">${c.any ? 'One player pays you rent for any color you own.' : 'All players pay rent for one of these colors.'}</div></div></div>`;
   }
   const k = ACT[c.action] || ACT.passgo;
-  return `<div class="card action ${cls}" ${attrs} style="--a:${k.a};--a2:${k.a2}"><div class="inner">${v}<div class="actlbl">ACTION</div><div class="circ"><b>${esc(c.name)}</b><small>${c.value}M</small></div><div class="desc">${k.d}</div></div></div>`;
+  return `<div class="card action ${cls}" ${attrs} style="--a:${k.a};--a2:${k.a2}"><div class="inner">${v}<div class="actlbl">ACTION</div>${deckArt(c)}<div class="circ"><b>${esc(c.name)}</b><small>${c.value}M</small></div><div class="desc">${k.d}</div></div></div>`;
 }
 function fitName(n) { const w = Math.max(...n.split(/\s+/).map(x => x.length)); return Math.min(.86, 5.6 / Math.max(w, 1)).toFixed(3); }
 const CARDS = new Map(); // every card drawn on screen, by id, for the zoom preview

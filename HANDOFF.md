@@ -2,6 +2,10 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-19 · ChatGPT / Codex (illustrated decks)
+- Added themed titles and 15 original scenes per style across all 106 cards. Shared names remain visible for tutorial and multiplayer. No rule changes.
+- Isolated muted browser tested all three viewport sizes and checked 106 faces per style at 125px. Nothing unfinished. Next check the live deck files after deploy.
+
 ## 2026-12-19 · ChatGPT / Codex (table styles)
 - Added Galaxy, Realms and Wizardry alongside default Classic. Home, room and menus share a local dr_style preference. Original SVGs and scoped CSS only for art.
 - npm test passed (500 wins, 0 stuck). Muted isolated headless shell checked home and tutorial switching and persistence at 375×812, 1366×768 and 1920×1080. No unfinished code. Next check production asset delivery.
