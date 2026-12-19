@@ -887,6 +887,7 @@ function clockHTML(extra = '') {
 }
 // every 100ms: drive the ring, the countdown and the sounds
 setInterval(() => {
+  if (document.hidden) return;
   if (!V || !V.deadline || V.winner) { document.body.classList.remove('urgent'); return; }
   if (clockState.dl !== V.deadline) clockState = { dl: V.deadline, last: null, up: false };
   const total = ((lobby.settings && lobby.settings.timer) || 40) * 1000, ms = V.deadline - (Date.now() + clockOff), left = Math.max(0, Math.ceil(ms / 1000)), mine = V.needs === myId;
@@ -1216,7 +1217,7 @@ function tutPlace() {
   else { c.style.bottom = 'auto'; c.style.top = Math.max(8, b.top - h - 14) + 'px'; }
 }
 if (LEARN) setInterval(() => {
-  if (!TUT.g) return;
+  if (document.hidden || !TUT.g) return;
   const want = tutTargetEl(); if (want !== TUT.el) tutRing(want); else tutPlace(); // modals open/close without a render
   if (TUT.coach) TUT.coach.classList.toggle('docked', !!(document.querySelector('.prompt') || $('#modal').classList.contains('open')));
 }, 150);

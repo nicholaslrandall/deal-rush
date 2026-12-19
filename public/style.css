@@ -812,3 +812,8 @@ a.opt{text-decoration:none;color:inherit}
 @media (max-width:600px){.tc-text{font-size:15px}.tut-coach{padding:12px 13px 10px}}
 .tut-coach .btn{background:#ece6d0;color:#1b1b1b}.tut-coach .btn.primary{background:var(--gold)}
 body.learn #toast{top:auto;bottom:22%;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .2s}body.learn #toast.show{opacity:1}
+
+@media (pointer:coarse), (max-width:760px), (prefers-reduced-motion:reduce) {
+  body::before, body.myturn #app::after, .hand:not(.dim) .card, .oset.full::after,
+  .opp.active, .turnpill.me, .pbox .pic { animation:none !important }
+}

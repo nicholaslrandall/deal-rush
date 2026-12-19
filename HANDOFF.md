@@ -2,6 +2,10 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-19 · ChatGPT / Codex (mobile performance and UI)
+- Stop looping touch-screen background, hand and turn effects. Skip hidden clock and tutorial layout updates. Muted Chrome tutorial reached the table with no infinite animations on phone. Next check a live timed table on physical phones.
+- npm test passed. Browser checks at 375×812, 1366×768 and 1920×1080. No known unfinished code.
+
 ## 2026-12-17 · Claude (rent and payment audit)
 - **State:** live and working.
 - **Checked:** Nick asked whether bots pay rent correctly. 3,000 bot games (25k rent bills, 70k payments) audited: rent always matched the ladder (x2 Double Up, +3 house, +4 hotel), nobody underpaid while holding value, value moved 1:1. No engine bug found.
