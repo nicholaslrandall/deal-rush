@@ -2,6 +2,10 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-19 · ChatGPT / Codex (Nope! decisions)
+- Added Action, My hand and My holdings views for responses and counters. Timer and game rules unchanged.
+- npm test passed with 500 wins and zero stalls. Muted Chrome fixtures at 375×812, 1366×768 and 1920×1080 verified switching and button positions. Nothing unfinished. Next check timed play on a physical phone.
+
 ## 2026-12-19 · ChatGPT / Codex (mobile performance and UI)
 - Stop looping touch-screen background, hand and turn effects. Skip hidden clock and tutorial layout updates. Muted Chrome tutorial reached the table with no infinite animations on phone. Next check a live timed table on physical phones.
 - npm test passed. Browser checks at 375×812, 1366×768 and 1920×1080. No known unfinished code.

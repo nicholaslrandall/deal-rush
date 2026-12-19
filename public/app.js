@@ -192,6 +192,7 @@ function render() {
   seenNext = new Set(seen);
   const ae = document.activeElement, keep = ae && ae.id === 'chatin' ? ae.selectionStart : null;
   const pk = V && V.pending ? V.pending.uid + '-' + V.pending.idx + '-' + V.pending.stage : '', saved = saveScroll();
+  if (pk !== lastPk || V?.pending?.responder !== myId) responseView = 0;
   app.innerHTML = !lobby ? (LEARN ? '<div class="home"><div class="logo">DEAL<span>RUSH</span></div><div class="tag">Setting up the table…</div></div>' : homeHTML()) : !V ? lobbyHTML() : gameHTML();
   seen = seenNext; firstPaint = !V;
   cur = 'd';
@@ -265,7 +266,7 @@ function saveScroll() {
   for (const sel of SCROLLERS) out[sel] = [...document.querySelectorAll(sel)].map(e => [e.scrollTop, e.scrollLeft, e.scrollHeight - e.scrollTop - e.clientHeight < 40]);
   out.pk = lastPk; return out;
 }
-let lastPk = '';
+let lastPk = '', responseView = 0;
 function restoreScroll(saved, pk) {
   const samePrompt = saved.pk === pk; lastPk = pk;
   for (const sel of SCROLLERS) document.querySelectorAll(sel).forEach((e, i) => {
@@ -435,7 +436,7 @@ function whoPanel(id, label) {
     <span class="stars">${[0, 1, 2].map(k => `<i class="${k < o.complete.length ? 'on' : ''}">★</i>`).join('')}</span></div>
     <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
     <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
-    <button class="who-more" ${on(() => showPlayer(o))}>See all their cards ›</button></div>`;
+    ${id === myId ? '' : `<button class="who-more" ${on(() => showPlayer(o))}>See all their cards ›</button>`}</div>`;
 }
 function isHost() { const me = lobby.members.find(m => m.id === myId); return lobby.host === myId || (lobby.hostOffline && me && !me.bot); }
 function scoreHTML() {
@@ -472,8 +473,18 @@ function promptHTML(me) {
     const nope = V.hand.find(c => c.action === 'nope');
     return `<div class="prompt"><div class="sheet">${clockHTML('insheet')}<h2>${counter ? `${esc(nameOf(target))} said Nope!` : `${esc(actor)} ${what}`}</h2>
       <div class="sub">${counter ? 'Play your own Nope! to push your action through?' : 'You have a Nope! card. Use it?'}</div>
-      ${whoPanel(counter ? target : pd.actor, counter ? 'Blocking you' : 'Coming for you')}
-      <div class="big" style="--cw:120px">${cardHTML(nope)}</div>
+      <div class="stabs" role="group" aria-label="Review cards">${['Action', 'My hand', 'My holdings'].map((label, i) =>
+        `<button class="${responseView === i ? 'on' : ''}" aria-pressed="${responseView === i}" ${on(() => {
+          responseView = i;
+          render();
+          $('.response-cards').previousElementSibling.children[i].focus({ preventScroll: true });
+        })}>${label}</button>`).join('')}</div>
+      <div class="response-cards">${responseView === 1
+        ? `<div class="pickgrid">${V.hand.map(c => cardHTML(c)).join('')}</div>`
+        : responseView === 2
+          ? whoPanel(myId, 'Your holdings')
+          : whoPanel(counter ? target : pd.actor, counter ? 'Blocking you' : 'Coming for you') +
+            `<div class="big" style="--cw:120px">${cardHTML(nope)}</div>`}</div>
       <div class="opts"><button class="opt primary" ${on(() => move({ type: 'respond', nope: true }))}>Play Nope!</button>
       <button class="opt" ${on(() => move({ type: 'respond', nope: false }))}>${counter ? 'Let it go' : 'Accept'}</button></div></div></div>`;
   }

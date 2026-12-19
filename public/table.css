@@ -613,3 +613,9 @@ body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transp
 
 /* Keyboard focus: the browser's thin default ring disappears on the green felt, so match the cards' gold ring */
 :where(button,a,input,select,textarea,[tabindex]):focus-visible{outline:3px solid #ffcf3f;outline-offset:2px}
+
+/* Keep the response buttons in place while reviewing cards. */
+.response-cards { height: min(38dvh, 340px); overflow-y: auto; padding: 4px; margin-bottom: 10px; }
+.response-cards .pickgrid { justify-content: center; --cw: clamp(88px, 25vw, 112px); }
+.response-cards .card { cursor: default; }
+.prompt .sheet:has(.response-cards) { animation: none; }
