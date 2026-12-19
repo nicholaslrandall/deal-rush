@@ -28,6 +28,26 @@ const sum = a => a.reduce((s, c) => s + (c ? c.value || 0 : 0), 0);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
 const S = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
+const TABLE_STYLES = { classic: 'Classic', stars: 'Galaxy', realms: 'Realms', magic: 'Wizardry' };
+function applyStyle(id) {
+  document.documentElement.dataset.theme = id;
+  document.querySelectorAll('[data-style-id]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.styleId === id));
+  });
+}
+const savedStyle = S.get('dr_style');
+applyStyle(typeof savedStyle === 'string' && Object.hasOwn(TABLE_STYLES, savedStyle) ? savedStyle : 'classic');
+
+function stylePicker() {
+  return `<fieldset class="table-styles"><legend>Table style</legend><div>
+    ${Object.entries(TABLE_STYLES).map(([id, label]) =>
+      `<button type="button" data-style-id="${id}" aria-pressed="${document.documentElement.dataset.theme === id}" ${on(() => {
+        applyStyle(id);
+        S.set('dr_style', id);
+      })}>${label}</button>`).join('')}
+  </div></fieldset>`;
+}
+
 let roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 // A saved game is never resumed on its own when the page opens: the player picks Rejoin or Start new.
 // (Reconnecting after a dropped connection, while the game is on screen, still happens automatically.)
@@ -299,6 +319,7 @@ function homeHTML() {
     <button class="btn small dr-social" data-pals>Friends & invites</button>
     <div class="logo">DEAL<span>RUSH</span></div>
     <div class="tag">Collect three sets to win</div>${parkedButton}
+    ${stylePicker()}
     <button class="btn learn" ${on(() => { location.href = location.pathname + '?mode=learn'; })}>🎓 Learn to play <small>2-minute guided game</small></button>
     ${S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
       <div class="row2"><button class="btn primary" ${on(resumeSaved)}>Rejoin</button>
@@ -325,6 +346,7 @@ function lobbyHTML() {
   const host = isHost(), url = location.origin + location.pathname + '?room=' + lobby.code;
   const nb = lobby.members.filter(m => m.bot).length;
   return `<div class="home">${hubBtn()}<div class="logo" style="font-size:34px">DEAL<span style="font-size:40px">RUSH</span></div>
+    ${stylePicker()}
     <div class="panel"><h3>Room code</h3><div class="code">${lobby.code}</div>
       <button class="btn primary" data-pals>Invite friends</button><button class="btn" ${on(() => shareLink(url))}>Share invite link</button>
       <div class="hint">${esc(url)}</div></div>
@@ -828,7 +850,8 @@ function showMenu() {
       ${host && V && !V.winner ? lobby.members.filter(m => !m.bot && m.id !== myId).map(m => `<button class="opt" ${on(() => { closeModal(); confirmSheet(`Let a bot play for ${m.name}?`, `${m.online ? 'They are still connected. ' : 'They look disconnected. '}They can take back control any time.`, 'Hand to bot', () => send({ t: 'autoplay', id: m.id })); })}>🤖 Let a bot play for ${esc(m.name)}${m.online ? '' : ' <em class="off">offline</em>'}</button>`).join('') : ''}
       <button class="opt" ${on(() => { closeModal(); showLog(); })}>📜 Turn log</button>
       <button class="opt" ${on(() => { closeModal(); showRules(); })}>❓ How to play</button>
-      <button class="opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); closeModal(); render(); })}>${SFX.muted ? '🔊 Turn sound on' : '🔇 Mute sound'}</button>
+      ${stylePicker()}
+    <button class="opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); closeModal(); render(); })}>${SFX.muted ? '🔊 Turn sound on' : '🔇 Mute sound'}</button>
       <button class="opt" ${on(() => { closeModal(); shareLink(location.origin + location.pathname + '?room=' + lobby.code); })}>🔗 Share room link</button>
       <a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a>
       ${host ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Restart the game?', 'Everyone gets a fresh deal. The current game is lost.', 'Restart game', () => send({ t: 'rematch' })); })}>🔄 Restart game</button>
@@ -1127,6 +1150,7 @@ function tutMenu() {
   openModal(() => `<h2>Practice game</h2><div class="sub">Step ${TUT.max + 1} of ${DR_TUTORIAL.STEPS.length}</div><div class="opts">
     <button class="opt" ${on(() => { closeModal(); tutReset(); })}>🔄 Start the tutorial over</button>
     <button class="opt" ${on(() => { closeModal(); showRules(); })}>❓ Rules summary</button>
+    ${stylePicker()}
     <button class="opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); closeModal(); render(); })}>${SFX.muted ? '🔊 Turn sound on' : '🔇 Mute sound'}</button>
     <button class="opt" ${on(() => { location.href = location.pathname; })}>⏭ Skip to the home screen</button>
     <a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a>

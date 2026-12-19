@@ -625,3 +625,22 @@ body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transp
   body:has(.response-cards) .tut-coach.docked { max-height: 21dvh; overflow-y: auto; }
   body:has(.tut-coach) .response-cards { height: 24dvh; }
 }
+
+.table-styles { width:100%; min-width:0; margin:0; padding:0; border:0; }
+.table-styles legend { margin:0 auto 7px; font:700 14px system-ui; color:#fff; }
+.table-styles > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.table-styles button {
+  position:relative; height:58px; padding:28px 0 4px; border-radius:12px;
+  border:1px solid #ffffff52; font:700 clamp(11px,3.4vw,14px) system-ui;
+  color:white; cursor:pointer; background:linear-gradient(transparent 15%,#050912f5 85%),
+    var(--scene,radial-gradient(#39966a,#064335)) center/cover;
+}
+.table-styles [data-style-id="stars"] { --scene:url(stars.svg) #08152d; }
+.table-styles [data-style-id="realms"] { --scene:url(realms.svg) #34563e; }
+.table-styles [data-style-id="magic"] { --scene:url(magic.svg) #412653; }
+.table-styles button[aria-pressed="true"] { box-shadow:inset 0 0 0 2px #ffe499; border-color:#ffe499; }
+.table-styles button[aria-pressed="true"]::after {
+  content:"✓"; position:absolute; top:5px; right:5px; width:17px; border-radius:50%;
+  color:#151b1d; background:#ffe499; font:900 12px/17px system-ui;
+}
+.table-styles button:is(:focus-visible,:hover) { outline:2px solid white; outline-offset:1px; }

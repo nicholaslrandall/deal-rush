@@ -2,6 +2,10 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-19 · ChatGPT / Codex (table styles)
+- Added Galaxy, Realms and Wizardry alongside default Classic. Home, room and menus share a local dr_style preference. Original SVGs and scoped CSS only for art.
+- npm test passed (500 wins, 0 stuck). Muted isolated headless shell checked home and tutorial switching and persistence at 375×812, 1366×768 and 1920×1080. No unfinished code. Next check production asset delivery.
+
 ## 2026-12-19 · ChatGPT / Codex (short phone tutorial)
 - Limited tutorial coach height during Nope! decisions on short screens. The coach blocked the tabs at 320×568.
 - Muted Chrome touch tests switched views and played Nope! against the tutorial Heist at 320×568, 360×740, 375×812, 390×844, 1366×768 and 1920×1080. No unfinished code. Physical phone testing remains optional.

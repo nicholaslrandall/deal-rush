@@ -1,0 +1,60 @@
+/* Moonlit academy */
+html[data-theme="magic"] {
+  --felt:#2c1f40;
+  --felt2:#121127;
+  --gold:#ffd88d;
+  --muted:#e1cce9;
+  background:#121127;
+}
+html[data-theme="magic"] body {
+  background:#121127 url("magic.svg") center top / 100% 100vh no-repeat;
+}
+html[data-theme="magic"] body::before,
+html[data-theme="magic"] body::after { content:none }
+html[data-theme="magic"] .home { background:transparent }
+html[data-theme="magic"] .home .logo {
+  font-family:Georgia,serif;
+  font-weight:700;
+  letter-spacing:.015em;
+  color:#fff6db;
+  text-shadow:0 3px #832444,0 5px 12px #130e24;
+  filter:none;
+}
+html[data-theme="magic"] .home :is(.tag,.panel h3) { color:#fff0c9 }
+html[data-theme="magic"] .home :is(.panel,.nx-home,.dr-social,.btn.learn),
+html[data-theme="magic"] .tb :is(.t-top,.t-handbar),
+html[data-theme="magic"] #modal .sheet {
+  background:linear-gradient(125deg,#521d38,#24182f 72%);
+  border-color:#c09562;
+  box-shadow:inset 0 0 0 3px #25152c,inset 0 0 0 4px #c99e5d55,0 6px 18px #0e081b55;
+}
+html[data-theme="magic"] :is(.home,.t-handbar) .btn.primary {
+  background:linear-gradient(#ffeab4,#e6ae5e);
+  color:#321524;
+}
+html[data-theme="magic"] .t-side,
+html[data-theme="magic"] .t-wrap { background:#1b132a }
+html[data-theme="magic"] .tb {
+  background:linear-gradient(#130f28aa,#25112c88,#110d24cc),url("magic.svg") center / 100% 100% no-repeat #26182d;
+  box-shadow:inset 0 0 0 3px #ae8151,inset 0 0 45px #10071c;
+}
+html[data-theme="magic"] :is(.t-backs i,.card.back) {
+  background:#761938;
+  border-color:#ffdda0;
+}
+html[data-theme="magic"] .card.back .inner {
+  border-color:#e1b566;
+  background:radial-gradient(circle,#3b1630 43%,#d6a45e 44% 45%,transparent 46%),
+    repeating-conic-gradient(#891f40 0deg 8deg,#69132f 8deg 16deg);
+}
+html[data-theme="magic"] .card.back .inner b {
+  font-family:Georgia,serif;
+  text-align:center;
+  transform:none;
+  color:#ffe4a2;
+  text-shadow:0 1px 2px #13091b;
+}
+@media(max-aspect-ratio:4/5) {
+  html[data-theme="magic"] body,
+  html[data-theme="magic"] .tb { background-size:155% 100%; background-position:12% center }
+}
