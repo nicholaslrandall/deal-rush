@@ -2,6 +2,16 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-19 · Antigravity / Gemini (bespoke Nano Banana decks & boards for Galaxy, Realms, Wizardry)
+- **State:** live and working.
+- **Changed:**
+  - Finished the 3 themed Deal Rush mods (**Galaxy** / Star Wars-inspired, **Realms** / Lord of the Rings-inspired, and **Wizardry** / Harry Potter-inspired) alongside **Classic**.
+  - Completed all 18 4×4 Nano Banana WebP card-illustration sprite sheets (`public/decks/{stars,realms,magic}-0..5.webp`, 96 distinct illustrated card & currency scenes per mod, plus 86 original on-theme property/action/rent/wild titles and themed currencies in `public/decks.js`) and removed the legacy `*-deck.svg` sheets.
+  - Generated 3 bespoke Nano Banana widescreen game boards (`public/decks/{stars,realms,magic}-board.webp`) replacing the placeholder `stars.svg`, `realms.svg` and `magic.svg` backdrops on the table, home screen and style picker thumbnails, with solid dark seat backings so all numbers and turn state stay high-contrast.
+  - Translated property names in both play/swipe and itemized payment turn-log lines (`logText`), themed House/Hotel labels in opponent set views, and skipped re-running the home card-fan deal animation when toggling styles.
+- **Checked:** `npm test` (deck & board WebP verification, 500-game bot sim with 0 stuck, payment audit, bot difficulty, 17-step tutorial, levels, and Nexus integration) plus muted headless Chrome checks at 375×812, 1366×768 and 1920×1080 across all three mods with zero overflow or asset errors.
+- **In progress:** nothing.
+
 ## 2026-12-19 · ChatGPT / Codex (illustrated decks)
 - Added themed titles and 15 original scenes per style across all 106 cards. Shared names remain visible for tutorial and multiplayer. No rule changes.
 - Isolated muted browser tested all three viewport sizes and checked 106 faces per style at 125px. Nothing unfinished. Next check the live deck files after deploy.

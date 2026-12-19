@@ -39,11 +39,12 @@ const savedStyle = S.get('dr_style');
 applyStyle(typeof savedStyle === 'string' && Object.hasOwn(TABLE_STYLES, savedStyle) ? savedStyle : 'classic');
 
 function stylePicker() {
-  return `<fieldset class="table-styles"><legend>Table style</legend><div>
+  return `<fieldset class="table-styles"><legend>Deck &amp; table</legend><div>
     ${Object.entries(TABLE_STYLES).map(([id, label]) =>
       `<button type="button" data-style-id="${id}" aria-pressed="${document.documentElement.dataset.theme === id}" ${on(() => {
         applyStyle(id);
         S.set('dr_style', id);
+        keepName(render);
       })}>${label}</button>`).join('')}
   </div></fieldset>`;
 }
@@ -89,7 +90,7 @@ function face(id, fallback) {
 }
 const lvTag = id => { const m = lobby && lobby.members.find(x => x.id === id); return m && m.card ? `<span class="nx-lvl" title="Nexus level">LV${m.card.level}</span>` : ''; };
 
-let clockOff = 0, sortHand = S.get('dr_sort') !== false;
+let clockOff = 0, sortHand = S.get('dr_sort') !== false, fanDealt = false;
 let seen = new Set(), seenNext = new Set(), firstPaint = true, lastSeq = 0, lastTurn = null, lastWinner = null, prevBank = {};
 let ws, lobby = null, V = null, myId = null, botCount = S.get('dr_bots') || 2, sel = new Set(), paySel = new Set(), payKey = '';
 
@@ -152,51 +153,19 @@ function rentTable(color, compact) {
   const k = COLORS[color];
   return `<div class="rents" role="group" aria-label="${esc(k.label)} rent" style="--b:${k.hex}">${k.rent.map((r, i) => `<div class="rr ${i === k.rent.length - 1 ? 'full' : ''}"><span class="n">${compact ? `<i></i>×${i + 1}` : '<i></i>'.repeat(i + 1)}</span><span class="dl"></span><b class="${k.dark ? 'dark' : ''}">${r}M</b></div>`).join('')}</div>`;
 }
-// Keep the shared game names on the cards so logs and tutorial prompts still match.
-const deckTitles = {
-  stars: [
-    'Dust Port','Twin Suns','Frost Base','Ice Moon','Polar Dock','Nova City','Ion Reef','Star Bazaar',
-    'Solar Forge','Rust Belt','Dune Spire','Red Fleet','Lava Core','Siege Moon','Sun Gate','Sky Palace','Gold Orbit',
-    'Vine Moon','Jade Base','Rain Spire','Void Keep','Night Star','Rift Run','Ion Route','Warp Lane','Star Rail','Flux Core','Tide Plant',
-    'Fleet Raid','Deflect','Tractor Ray','Mind Trick','Bounty','Rebel Feast','Supply Run','Outpost','Star Fort','Overdrive',
-    'Dock Fees','Hyperjump','Credits'
-  ],
-  realms: [
-    'Hill End','Oak Hollow','Frost Pass','Ice Reach','North Crag','Rose Vale','Briar Hall','Fey Court',
-    'Forge Hill','Ore Gate','Copper Tor','Ash Mount','Fire Keep','Red Gorge','Dawn Hall','Sun Fields','Crown Hill',
-    'Old Wood','Moss Vale','Elder Tree','Moon Keep','Star Haven','North Way','East Road','South Pass','West Ford','Mill Falls','Deep Well',
-    'Lay Siege','Ward','Pilfer','Barter','Tribute','Great Feast','Quest Loot','Cottage','Citadel','War Levy',
-    'Land Dues','Waystone','Crowns'
-  ],
-  magic: [
-    'Owl Lane','Wick Alley','Ice Tower','Frost Lake','Snow Keep','Pixie Court','Rose Wand','Charm Hall',
-    'Brew Lab','Ember Inn','Flame Loft','Hex Tower','Drake Pit','Fire Hall','Sun Court','Bell Tower','Gold Vault',
-    'Herb Hall','Fae Wood','Ivy House','Star Tower','Moon Lake','Owl Post','East Arch','Night Bus','Mist Train','Rune Mill','Dew Well',
-    'Vault Hex','Counterspell','Summon','Transmute','Jinx','Yule Ball','Book Hunt','Dormitory','Great Hall','Twin Spell',
-    'Tuition','Shapeshift','Gold Coins'
-  ]
-};
-const deckKeys = [
-  'Mudlark Lane', 'Cobble Row',
-  'Seaside Walk', 'Harbor View', 'Gull Street',
-  'Rose Court', 'Peony Place', 'Blossom Avenue',
-  'Ember Road', 'Copper Way', 'Marigold Street',
-  'Cardinal Blvd', 'Ruby Square', 'Scarlet Strand',
-  'Sunburst Avenue', 'Goldleaf Row', 'Lemon Grove',
-  'Fernwood Drive', 'Ivy Terrace', 'Evergreen Park',
-  'Sapphire Heights', 'Midnight Bay',
-  'North Line', 'East Line', 'South Line', 'West Line',
-  'Power Works', 'Water Works',
-  'dealbreaker','nope','sly','forced','debt','birthday','passgo','house','hotel','doublerent',
-  'rent','wild','money'
-];
+function cardTitle(c) {
+  const theme = document.documentElement.dataset.theme;
+  if (c.type === 'money') return currencies[theme] || c.name;
+  return deckTitles[theme]?.[artSlot(c)] || c.name;
+}
 function deckArt(c) {
-  const key = c.type === 'prop' ? c.name : c.action || c.type;
-  const index = deckKeys.indexOf(key);
-  const row = c.type === 'prop' ? ORDER.indexOf(c.colors[0]) :
-    ({ rent: 11, wild: 12, money: 13, nope: 14, house: 0, hotel: 7, birthday: 5, debt: 13, passgo: 8, doublerent: 11, forced: 12 })[key] ?? 10;
-  return `<div class="deck-art" style="--row:${row}">${Object.entries(deckTitles).map(([id, titles]) =>
-    `<span class="art-${id}">${esc(titles[index] || c.name || '')}</span>`).join('')}</div>`;
+  const theme = document.documentElement.dataset.theme;
+  if (!deckTitles[theme]) return '';
+  const slot = artSlot(c);
+  const caption = c.type === 'prop' ? (LEARN ? c.name : '') : cardTitle(c);
+  const tile = slot % 16;
+  const style = `--scene:url(decks/${theme}-${Math.floor(slot / 16)}.webp);--x:${tile % 4};--y:${Math.floor(tile / 4)}`;
+  return `<div class="deck-art" style="${style}">${caption ? `<span>${esc(caption)}</span>` : ''}</div>`;
 }
 function cardHTML(c, cls = '', attrs = '') {
   if (c.id) { if (!firstPaint && !seen.has(c.id) && !/sel/.test(cls)) cls += ' fresh'; seenNext.add(c.id); CARDS.set(c.id, c); if (!/data-cid/.test(attrs)) attrs += ` data-cid="${esc(c.id)}"`; }
@@ -205,7 +174,7 @@ function cardHTML(c, cls = '', attrs = '') {
     return `<div class="card money m${c.value} ${cls}" ${attrs}><div class="inner"><div class="cv">${c.value}M</div>${deckArt(c)}<div class="mcirc"><b>${c.value}</b><small>M</small></div><div class="cv br">${c.value}M</div></div></div>`;
   if (c.type === 'prop') {
     const k = COLORS[c.colors[0]];
-    return `<div class="card prop ${cls}" ${attrs}><div class="inner">${v}<div class="band ${k.dark ? 'dark' : ''}" style="--b:${k.hex};font-size:${fitName(c.name)}em">${esc(c.name)}</div>${deckArt(c)}${rentTable(c.colors[0])}<div class="rl">Rent</div></div></div>`;
+    return `<div class="card prop ${cls}" ${attrs}><div class="inner">${v}<div class="band ${k.dark ? 'dark' : ''}" style="--b:${k.hex};font-size:${fitName(cardTitle(c))}em">${esc(cardTitle(c))}</div>${deckArt(c)}${rentTable(c.colors[0])}<div class="rl">Rent</div></div></div>`;
   }
   if (c.type === 'wild') {
     if (c.any) return `<div class="card wild ${cls}" ${attrs}><div class="inner"><div class="band rainbow" style="padding-left:.2em;text-shadow:0 1px 2px #000">Wild</div>${deckArt(c)}<div class="desc" style="margin:auto">Property wild card. Use as any color.<br><br>No cash value.</div>${c.color ? `<span class="placedtag">${COLORS[c.color].label}</span>` : ''}</div></div>`;
@@ -227,11 +196,11 @@ function oppSet(o, color) {
   const card = c => {
     const fresh = seen.has(c.id) || firstPaint ? '' : 'fresh'; seenNext.add(c.id);
     const bg = c.type === 'wild' && c.any ? 'conic-gradient(from 90deg,#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : c.type === 'wild' ? `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)` : k.hex;
-    const name = c.type === 'wild' ? (c.any ? 'Wild · any' : 'Wild') : c.name;
+    const name = c.type === 'wild' ? (c.any ? 'Wild · any' : 'Wild') : cardTitle(c);
     CARDS.set(c.id, c);
     return `<div data-cid="${esc(c.id)}" class="ocard ${fresh} ${k.dark && c.type !== 'wild' ? 'dark' : ''}" style="--bg:${bg}">${c.value ? `<b>${c.value}</b>` : ''}<span>${esc(name)}</span></div>`;
   };
-  const bld = (g.house ? `<div class="ocard bld">🏠 House <b>${g.house.value}</b></div>` : '') + (g.hotel ? `<div class="ocard bld">🏨 Hotel <b>${g.hotel.value}</b></div>` : '');
+  const bld = (g.house ? `<div class="ocard bld">🏠 ${esc(cardTitle(g.house))} <b>${g.house.value}</b></div>` : '') + (g.hotel ? `<div class="ocard bld">🏨 ${esc(cardTitle(g.hotel))} <b>${g.hotel.value}</b></div>` : '');
   return `<div class="oset ${full ? 'full' : ''}" style="--c:${k.hex}">${g.cards.map(card).join('')}${bld}<div class="ofoot">${full ? '★ ' : ''}${k.label} ${Math.min(g.cards.length, k.size)}/${k.size}</div></div>`;
 }
 function bump(o) { const v = sum(o.bank), was = prevBank[o.id]; prevBank[o.id] = v; return was !== undefined && was !== v ? (v > was ? 'up' : 'down') : ''; }
@@ -370,7 +339,7 @@ function homeHTML() {
     ${S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
       <div class="row2"><button class="btn primary" ${on(resumeSaved)}>Rejoin</button>
       <button class="btn" ${on(() => { dropSaved(); render(); toast('Left that game'); })}>Leave that game</button></div></div>` : ''}
-    <div class="fan">${fan.map((c, i) => cardHTML(c, '', `style="transform:rotate(${(i - 2) * 9}deg) translateY(${Math.abs(i - 2) * 8}px)"`)).join('')}</div>
+    <div class="fan ${fanDealt ? 'instant' : ''}">${(fanDealt = true, fan.map((c, i) => cardHTML(c, '', `style="transform:rotate(${(i - 2) * 9}deg) translateY(${Math.abs(i - 2) * 8}px)"`)).join(''))}</div>
     <div class="panel"><h3>${nxCard ? "You" : "Your name"}</h3>${nameInput}</div>
     <div class="panel"><h3>Play vs bots</h3>
       <div class="sublbl">How many bots</div>
@@ -417,7 +386,7 @@ function soloWithBots() { return lobby && lobby.members.every(m => m.id === myId
 
 const nameOf = id => (V.players.find(p => p.id === id) || { name: '?' }).name;
 function findCard(id) { for (const p of V.players) for (const c of Object.keys(p.sets)) { const x = p.sets[c].cards.find(k => k.id === id); if (x) return x; } return null; }
-const cname = c => !c ? 'a card' : c.type === 'wild' ? `Wild (${COLORS[c.color].label})` : c.name;
+const cname = c => !c ? 'a card' : c.type === 'wild' ? `Wild (${COLORS[c.color].label})` : cardTitle(c);
 
 function gameHTML() {
   const me = V.players.find(p => p.id === myId);
@@ -433,7 +402,7 @@ function gameHTML() {
   let h = `<div class="t-wrap ${mode}"><div class="tb">
   <header class="t-top">
     <div class="t-turn ${myTurn ? 'me' : ''}"><span class="t-tn">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}</span>${V.phase === 'play' ? `<span class="t-plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
-    <div class="t-last" ${on(showLog)}>${esc((V.log[V.log.length - 1] || {}).s || '')}</div>
+    <div class="t-last" ${on(showLog)}>${esc(logText((V.log[V.log.length - 1] || {}).s || ''))}</div>
     <div class="t-icons">
       <button class="t-tog ${panelOn ? 'on' : ''}" role="switch" aria-checked="${panelOn}" aria-label="Chat and turn log" title="Chat & turn log: ${panelOn ? 'on' : 'off'} (C)" ${on(() => setPanel(!panelOn))}><span class="tl">💬</span><span class="sw"><i></i></span>${panelOn ? '' : `<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em>`}</button>
       ${V.winner || LEARN ? '' : `<button class="t-ic hide-s" aria-label="Pause" title="Pause (P)" ${on(() => send({ t: lobby.paused ? 'resume' : 'pause' }))}>${lobby.paused ? '▶' : '⏸'}</button>`}
@@ -629,7 +598,13 @@ function handRows(hand) {
   const k = Math.ceil(hand.length / 2), rows = [hand.slice(0, k), hand.slice(k)];
   return rows.map(r => `<div class="t-row" style="--k:${r.length}">${r.map(card).join('')}</div>`).join('');
 }
-function handLabel(c) { return c.type === 'money' ? `${c.value}M cash` : c.type === 'prop' ? `${c.name}, property, worth ${c.value}M` : c.type === 'wild' ? 'Wild property card' : `${c.name || 'Card'}, worth ${c.value || 0}M`; }
+function handLabel(c) {
+  if (c.type === 'money') return `${c.value}M cash`;
+  const title = cardTitle(c);
+  if (c.type === 'wild') return `${title}, wild property card`;
+  const kind = c.type === 'prop' ? ', property' : title !== c.name ? ` (${c.name})` : '';
+  return `${title}${kind}, worth ${c.value || 0}M`;
+}
 function tapHand(c, card) {
   const myTurn = V.turn === myId;
   if (V.phase === 'discard' && myTurn) {
@@ -641,7 +616,7 @@ function tapHand(c, card) {
     return;
   }
   const big = cardHTML(c);
-  if (!myTurn || V.pending || V.phase !== 'play') return sheet(cname(c) === 'Wild' ? 'Wild card' : esc(c.type === 'money' ? c.value + 'M' : c.name), "It's not your turn to play.", big, []);
+  if (!myTurn || V.pending || V.phase !== 'play') return sheet(cname(c) === 'Wild' ? 'Wild card' : esc(c.type === 'money' ? c.value + 'M' : cardTitle(c)), "It's not your turn to play.", big, []);
   const opts = [];
   const bank = { label: `Put in bank`, r: `${c.value}M`, fn: () => move({ type: 'bank', card: c.id }) };
   if (c.type === 'money') opts.push({ ...bank, primary: true });
@@ -649,9 +624,9 @@ function tapHand(c, card) {
   else if (c.type === 'wild') c.colors.forEach((col, i) => opts.push({ label: `Play as ${COLORS[col].label}`, primary: !c.any && i === 0, sw: COLORS[col].hex, fn: () => move({ type: 'prop', card: c.id, color: col }) }));
   else if (c.type === 'rent') { opts.push({ label: 'Charge rent', primary: true, fn: () => playRent(c) }); opts.push(bank); }
   else if (c.action === 'nope' || c.action === 'doublerent') { opts.push({ ...bank, primary: true }); }
-  else { opts.push({ label: `Play ${esc(c.name)}`, primary: true, fn: () => playAction(c) }); opts.push(bank); }
+  else { opts.push({ label: `Play ${esc(cardTitle(c))}`, primary: true, fn: () => playAction(c) }); opts.push(bank); }
   const sub = c.action === 'nope' ? 'Kept in hand, it auto-prompts when someone targets you. Or bank it.' : c.action === 'doublerent' ? 'Use it from the Rent card menu, or bank it.' : `${V.playsLeft} play${V.playsLeft === 1 ? '' : 's'} left this turn`;
-  sheet(c.type === 'money' ? `${c.value}M` : c.type === 'wild' ? 'Wild property' : esc(c.name), sub, big, opts);
+  sheet(c.type === 'money' ? `${c.value}M` : c.type === 'wild' ? 'Wild property' : esc(cardTitle(c)), sub, big, opts);
 }
 function others() { return V.players.filter(p => p.id !== myId); }
 function choosePlayer(title, cb) {
@@ -681,7 +656,7 @@ function playAction(c) {
       const ok = me.complete.filter(col => col !== 'rail' && col !== 'utility' && (c.action === 'house' ? !me.sets[col].house : me.sets[col].house && !me.sets[col].hotel));
       if (!ok.length) return toast(c.action === 'house' ? 'Needs a complete set (not railroad/utility)' : 'Needs a complete set with a House');
       if (ok.length === 1) return move({ type: 'play', card: id, color: ok[0] });
-      return sheet(`Build ${c.name} on…`, '', '', ok.map(col => ({ label: COLORS[col].label, sw: COLORS[col].hex, fn: () => move({ type: 'play', card: id, color: col }) })));
+      return sheet(`Build ${esc(cardTitle(c))} on…`, '', '', ok.map(col => ({ label: COLORS[col].label, sw: COLORS[col].hex, fn: () => move({ type: 'play', card: id, color: col }) })));
     }
   }
 }
@@ -775,8 +750,8 @@ function spotlight(lp) {
   document.querySelectorAll('.fxword,.banner').forEach(x => x.remove());
   const el = document.getElementById('spot') || Object.assign(document.body.appendChild(document.createElement('div')), { id: 'spot' });
   const who = lp.by === myId ? 'You' : nameOf(lp.by), c = lp.card;
-  const verb = lp.how === 'bank' ? `banked ${c.value}M` : lp.how === 'prop' ? 'played a property' : c.action === 'nope' ? 'said NOPE!' : `played ${c.type === 'rent' ? 'Rent' : c.name}`;
-  el.innerHTML = `<div class="spotcard">${cardHTML({ ...c, id: undefined })}</div><div class="spotcap"><b>${esc(who)}</b> ${esc(verb)}</div>`;
+  const verb = lp.how === 'bank' ? `banked ${c.value}M` : lp.how === 'prop' ? 'played a property' : c.action === 'nope' ? 'said NOPE!' : `played ${cardTitle(c)}`;
+  el.innerHTML = `<div class="spotcard">${cardHTML({ ...c, artId: c.id, id: undefined })}</div><div class="spotcap"><b>${esc(who)}</b> ${esc(verb)}</div>`;
   el.className = 'show ' + (c.action === 'dealbreaker' || c.action === 'nope' ? 'big' : '') + (lp.how === 'play' ? '' : ' quick');
   el.onclick = () => { el.className = ''; }; clearTimeout(el._t); el._t = setTimeout(() => el.className = '', (lp.how === 'play' ? 2400 : 1300) * (lobby.settings && lobby.settings.speed === 'fast' ? .65 : 1));
 }
@@ -869,11 +844,25 @@ function endTurn() {
 }
 function secsLeft() { return V && V.deadline ? Math.max(0, Math.ceil((V.deadline - (Date.now() + clockOff)) / 1000)) : 0; }
 const KIND_ICON = { turn: '▶', big: '' };
+// Only translate the property in a move or payment breakdown, leaving player names untouched.
+function logText(text) {
+  const titles = deckTitles[document.documentElement.dataset.theme];
+  if (!titles) return text;
+  return text
+    .replace(/ (played |is swiping )(.+?)(?= from |$)/, (match, verb, name) => {
+      const index = propertyNames.indexOf(name);
+      return index < 0 ? match : ' ' + verb + titles[index];
+    })
+    .replace(/\(([^)]+)\)$/, (match, inner) => '(' + inner.replace(/([A-Z][A-Za-z ]+?)(?= \d+M\b)/g, name => {
+      const index = propertyNames.indexOf(name);
+      return index < 0 ? name : titles[index];
+    }) + ')');
+}
 function logHTML(entries, compact) {
   let out = '', cur = null;
   for (const e of entries) {
     if (e.k === 'turn') { out += `<div class="lt">${compact ? '' : `<span>T${e.n}</span>`}${esc(e.s)}</div>`; cur = e.n; continue; }
-    out += `<div class="le ${e.k}">${esc(e.s)}</div>`;
+    out += `<div class="le ${e.k}">${esc(logText(e.s))}</div>`;
   }
   return out || '<div class="le">Nothing yet.</div>';
 }
@@ -1034,7 +1023,7 @@ function fly(cards, from, to, opts = {}) {
   if (!from || !to) return;
   const [x0, y0] = center(from), [x1, y1] = center(to), mx = (x0 + x1) / 2 + (opts.bend || 0), my = Math.min(y0, y1) - 140;
   cards.slice(0, 6).forEach((c, i) => {
-    const el = Object.assign(document.createElement('div'), { className: 'flyer', innerHTML: cardHTML({ ...c, id: undefined }) });
+    const el = Object.assign(document.createElement('div'), { className: 'flyer', innerHTML: cardHTML({ ...c, artId: c.id, id: undefined }) });
     document.body.appendChild(el);
     el.animate([
       { transform: `translate(${x0}px,${y0}px) translate(-50%,-50%) scale(.3) rotate(0deg)`, opacity: 0 },

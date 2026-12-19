@@ -6,11 +6,11 @@ html[data-theme="magic"] {
   --muted:#e1cce9;
   background:#121127;
 }
-html[data-theme="magic"] body {
-  background:#121127 url("magic.svg") center top / 100% 100vh no-repeat;
-}
 html[data-theme="magic"] body::before,
 html[data-theme="magic"] body::after { content:none }
+html[data-theme="magic"] body {
+  background:linear-gradient(180deg,#100d2447 0%,#18112c82 58%,#120e24eb 100%),url("decks/magic-board.webp") center top/cover no-repeat fixed #121127;
+}
 html[data-theme="magic"] .home { background:transparent }
 html[data-theme="magic"] .home .logo {
   font-family:Georgia,serif;
@@ -20,25 +20,35 @@ html[data-theme="magic"] .home .logo {
   text-shadow:0 3px #832444,0 5px 12px #130e24;
   filter:none;
 }
-html[data-theme="magic"] .home :is(.tag,.panel h3) { color:#fff0c9 }
+html[data-theme="magic"] .home :is(.tag,.panel h3) { color:#fff0c9; text-shadow:0 2px 6px #0f0a1e }
 html[data-theme="magic"] .home :is(.panel,.nx-home,.dr-social,.btn.learn),
 html[data-theme="magic"] .tb :is(.t-top,.t-handbar),
-html[data-theme="magic"] #modal .sheet {
-  background:linear-gradient(125deg,#521d38,#24182f 72%);
+html[data-theme="magic"] :is(#modal .sheet,.prompt .sheet) {
+  background:linear-gradient(125deg,#521d38eb,#24182ff2 72%);
   border-color:#c09562;
-  box-shadow:inset 0 0 0 3px #25152c,inset 0 0 0 4px #c99e5d55,0 6px 18px #0e081b55;
+  box-shadow:inset 0 0 0 3px #25152c,inset 0 0 0 4px #c99e5d55,0 6px 18px #0e081b80;
 }
-html[data-theme="magic"] :is(.home,.t-handbar) .btn.primary {
+html[data-theme="magic"] :is(.home,.t-handbar) .btn.primary,
+html[data-theme="magic"] .t-turn.me {
   background:linear-gradient(#ffeab4,#e6ae5e);
   color:#321524;
 }
 html[data-theme="magic"] .t-side,
 html[data-theme="magic"] .t-wrap { background:#1b132a }
 html[data-theme="magic"] .tb {
-  background:linear-gradient(#130f28aa,#25112c88,#110d24cc),url("magic.svg") center / 100% 100% no-repeat #26182d;
-  box-shadow:inset 0 0 0 3px #ae8151,inset 0 0 45px #10071c;
+  background:linear-gradient(180deg,#120d2661 0%,#21133029 40%,#110d248c 100%),url("decks/magic-board.webp") center/cover no-repeat #26182d;
+  box-shadow:inset 0 0 0 3px #ae8151,inset 0 0 55px #10071ccc;
 }
-html[data-theme="magic"] :is(.t-backs i,.card.back) {
+html[data-theme="magic"] .tb::before { opacity:.04 }
+html[data-theme="magic"] .t-seat {
+  background:#1b122cd4;
+  border-color:#c0956266;
+  box-shadow:0 6px 18px #0b061666;
+}
+html[data-theme="magic"] .t-seat.turn { border-color:var(--gold); box-shadow:0 0 0 1px var(--gold),0 0 28px #ffd88d4d }
+html[data-theme="magic"] :is(.t-pile>span,.t-label) { color:#f6e8d5; text-shadow:0 1px 4px #0f081c }
+html[data-theme="magic"] .t-note:not(.warn):not(.go) { background:#1d122ede; border:1px solid #c0956259 }
+html[data-theme="magic"] :is(.t-backs i,.backs i,.card.back) {
   background:#761938;
   border-color:#ffdda0;
 }
@@ -54,7 +64,8 @@ html[data-theme="magic"] .card.back .inner b {
   color:#ffe4a2;
   text-shadow:0 1px 2px #13091b;
 }
-@media(max-aspect-ratio:4/5) {
+html[data-theme="magic"] .t-pile[data-deck] .card { box-shadow:3px 3px #8d5c3c,6px 6px #2a1226,0 12px 26px #0009 }
+@media(max-aspect-ratio:1/1) {
   html[data-theme="magic"] body,
-  html[data-theme="magic"] .tb { background-size:155% 100%; background-position:12% center }
+  html[data-theme="magic"] .tb { background-attachment:scroll; background-position:center top,center top }
 }

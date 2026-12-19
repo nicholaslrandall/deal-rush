@@ -5,7 +5,7 @@ const { botMove, choosePay, LEVELS } = require('./bot');
 
 const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.json': 'application/json' };
 
 const server = http.createServer((req, res) => {
   let f = decodeURIComponent(req.url.split('?')[0]); if (f === '/') f = '/index.html';
@@ -21,7 +21,8 @@ const server = http.createServer((req, res) => {
   if (!fp.startsWith(PUB)) { res.writeHead(403); return res.end(); }
   fs.readFile(fp, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(fp)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    const ext = path.extname(fp);
+    res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': ext === '.webp' ? 'public, max-age=86400' : 'no-cache' });
     res.end(data);
   });
 });

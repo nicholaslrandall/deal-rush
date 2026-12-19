@@ -626,6 +626,7 @@ body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transp
   body:has(.tut-coach) .response-cards { height: 24dvh; }
 }
 
+.fan.instant .card { animation:none }
 .table-styles { width:100%; min-width:0; margin:0; padding:0; border:0; }
 .table-styles legend { margin:0 auto 7px; font:700 14px system-ui; color:#fff; }
 .table-styles > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
@@ -635,9 +636,9 @@ body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transp
   color:white; cursor:pointer; background:linear-gradient(transparent 15%,#050912f5 85%),
     var(--scene,radial-gradient(#39966a,#064335)) center/cover;
 }
-.table-styles [data-style-id="stars"] { --scene:url(stars.svg) #08152d; }
-.table-styles [data-style-id="realms"] { --scene:url(realms.svg) #34563e; }
-.table-styles [data-style-id="magic"] { --scene:url(magic.svg) #412653; }
+.table-styles [data-style-id="stars"] { --scene:url(decks/stars-board.webp) #08152d; }
+.table-styles [data-style-id="realms"] { --scene:url(decks/realms-board.webp) #102a2e; }
+.table-styles [data-style-id="magic"] { --scene:url(decks/magic-board.webp) #261835; }
 .table-styles button[aria-pressed="true"] { box-shadow:inset 0 0 0 2px #ffe499; border-color:#ffe499; }
 .table-styles button[aria-pressed="true"]::after {
   content:"✓"; position:absolute; top:5px; right:5px; width:17px; border-radius:50%;
@@ -645,29 +646,41 @@ body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transp
 }
 .table-styles button:is(:focus-visible,:hover) { outline:2px solid white; outline-offset:1px; }
 
-/* Each illustration sheet contains fifteen equally sized scenes. */
-.deck-art, .deck-art span { display:none }
-[data-theme="stars"] { --deck:url(stars-deck.svg); --trim:#86defd; --stock:#102442 }
-[data-theme="realms"] { --deck:url(realms-deck.svg); --trim:#ffda88; --stock:#18362e }
-[data-theme="magic"] { --deck:url(magic-deck.svg); --trim:#f5c682; --stock:#302043 }
-[data-theme="stars"] .art-stars,
-[data-theme="realms"] .art-realms,
-[data-theme="magic"] .art-magic {
-  display:block; width:100%; padding:.32em 0 .18em; text-align:center;
-  font:900 .79em/1.1 system-ui; letter-spacing:-.025em;
-  color:white; background:linear-gradient(transparent,#070a14ed 35%); text-shadow:0 1px 2px #000;
+/* The scene is a square window into a 4×4 sheet. Keep a small inset on
+   every edge so a neighboring illustration never shows through. */
+[data-theme="stars"] { --stock:#102442 }
+[data-theme="realms"] { --stock:#18362e }
+[data-theme="magic"] { --stock:#302043 }
+.deck-art {
+  display:flex; align-items:flex-end; position:relative; isolation:isolate;
+  overflow:hidden; flex:1 1 auto; min-height:0; background:var(--stock);
 }
-[data-theme="realms"] .art-realms, [data-theme="magic"] .art-magic { font-family:Georgia,serif; font-size:.87em }
+.deck-art::before {
+  content:""; position:absolute; z-index:-1; left:50%; top:50%;
+  width:100%; min-height:100%; aspect-ratio:1; transform:translate(-50%,-50%);
+  background:var(--scene) calc((var(--x) * 108 + 4) * 100% / 332)
+    calc((var(--y) * 108 + 4) * 100% / 332) / 432% 432% no-repeat;
+}
+.deck-art span {
+  width:100%; padding:.24em .14em; text-align:center;
+  font:900 .84em/1.05 Georgia,serif; letter-spacing:-.02em;
+  color:#fff7dd; background:var(--stock);
+}
+
 html[data-theme]:not([data-theme="classic"]) .card {
-  border-color:var(--trim); background:var(--stock);
-  .inner { background:#fff8e6; border-color:var(--trim) }
-  .deck-art {
-    display:flex; align-items:flex-end; flex:1 1 auto; min-height:0;
-    background:var(--stock) var(--deck) center calc(var(--row) * 100% / 14) / 100% 1500% no-repeat;
-  }
+  border-color:var(--stock); background:#f9efd7;
+  .inner { background:#fff8e6; border-color:var(--stock) }
   .band { margin:0; border-radius:0; flex:none }
+  &.prop .band { padding:.15em .1em .15em 30%; min-height:23%; line-height:1.03 }
   .rents { flex:none; gap:.1em; padding-block:.18em; line-height:1.1 }
   .rl { display:none }
+  /* Split rent tables leave less room for the drawing. Reserve the caption
+     below it and frame the upper part of the subject. */
+  &.wild .band { min-height:2.55em; padding-block:.1em }
+  &.wild .deck-art { margin-bottom:1.12em; overflow:visible; clip-path:inset(0 0 -1.12em) }
+  &.wild .deck-art span { position:absolute; top:100%; padding:0; height:100%; max-height:1.45em; display:grid; place-items:center; line-height:1 }
+  &.wild .deck-art::before { height:150%; top:65% }
+  &.prop .deck-art::before { max-height:115%; top:52% }
   .wildbody { flex:none }
   .wildbody .rents { flex:1 }
   .actlbl, .circ small { display:none }
@@ -676,7 +689,7 @@ html[data-theme]:not([data-theme="classic"]) .card {
     padding:.32em 0; box-shadow:none;
   }
   .desc { min-height:0; padding:.48em; color:#251f18; text-shadow:none; line-height:1.15 }
-  &.action .circ { background:var(--a); color:white; text-shadow:0 1px 2px #222 }
+  &.action .circ { background:color-mix(in srgb,var(--a),var(--stock) 24%); color:white; text-shadow:none }
   &.money .cv { background:#fff }
   .mcirc {
     margin:0; width:100%; aspect-ratio:auto; border:0; border-radius:0;

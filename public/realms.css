@@ -1,40 +1,53 @@
 html[data-theme="realms"] {
   --gold:#ffda89;
   --muted:#e0d6bf;
+  --felt:#123438;
+  --felt2:#0a2329;
   background:#0a2329;
 }
-html[data-theme="realms"] body,
-html[data-theme="realms"] .tb {
-  background:linear-gradient(#05121e55,#08191f22 50%,#05121e99),url("realms.svg") center/100% 100% no-repeat,#0a2329;
+html[data-theme="realms"] body::before { display:none }
+html[data-theme="realms"] body {
+  background:linear-gradient(180deg,#05121e47 0%,#081c2280 58%,#05121ee6 100%),url("decks/realms-board.webp") center top/cover no-repeat fixed #0a2329;
 }
 html[data-theme="realms"] .tb {
-  background-image:linear-gradient(#05121eaa,#08191f99),url("realms.svg");
-  box-shadow:inset 0 0 0 2px #b99a61,inset 0 0 80px #03141bcc;
+  background:linear-gradient(180deg,#05131c66 0%,#081b2029 40%,#05121e88 100%),url("decks/realms-board.webp") center/cover no-repeat #0a2329;
+  box-shadow:inset 0 0 0 3px #b99a61,inset 0 0 70px #03141bcc;
 }
-html[data-theme="realms"] .home {background:none}
+html[data-theme="realms"] .tb::before { opacity:.04 }
+@media(max-aspect-ratio:1/1) {
+  html[data-theme="realms"] body,
+  html[data-theme="realms"] .tb { background-attachment:scroll; background-position:center top,center top }
+}
+html[data-theme="realms"] .home { background:none }
 html[data-theme="realms"] .home .logo {
   font-family:Georgia,serif;
   letter-spacing:.02em;
   color:#fff4dc;
-  text-shadow:0 2px #70481c,0 3px 10px #041820;
+  text-shadow:0 2px #70481c,0 4px 12px #041820;
+  filter:none;
 }
-html[data-theme="realms"] .home .tag {color:#fff6df;text-shadow:0 1px 5px #061521}
-html[data-theme="realms"] :is(.home .panel,.home>.nx-home,.home>.dr-social,.home .btn.learn,.tb .t-top,.tb .t-handbar,#modal .sheet,.prompt .sheet) {
-  background:linear-gradient(120deg,#244842,#112831 64%,#162937);
+html[data-theme="realms"] .home .tag { color:#fff6df; text-shadow:0 2px 6px #061521 }
+html[data-theme="realms"] :is(.home .panel,.home>.nx-home,.home>.dr-social,.home .btn.learn,.tb .t-top,.tb .t-handbar,#modal .sheet,.prompt .sheet,.t-wrap .t-side) {
+  background:linear-gradient(120deg,#244842eb,#112831f0 64%,#162937f0);
   border-color:#c6a467;
-  box-shadow:inset 0 0 0 3px #102531,inset 0 0 0 4px #d3b87555,0 6px 16px #04121a55;
+  box-shadow:inset 0 0 0 3px #102531,inset 0 0 0 4px #d3b87555,0 6px 16px #04121a80;
 }
-html[data-theme="realms"] :is(.home .btn.primary,.home .chipbtn.on,.t-turn.me) {
+html[data-theme="realms"] .t-seat {
+  background:#0c2329d4;
+  border-color:#c6a46766;
+  box-shadow:0 6px 18px #03101766;
+}
+html[data-theme="realms"] .t-seat.turn { border-color:var(--gold); box-shadow:0 0 0 1px var(--gold),0 0 28px #ffda894d }
+html[data-theme="realms"] :is(.t-pile>span,.t-label) { color:#f5ebd2; text-shadow:0 1px 4px #041319 }
+html[data-theme="realms"] .t-note:not(.warn):not(.go) { background:#0c2329de; border:1px solid #c6a46759 }
+html[data-theme="realms"] :is(.home .btn.primary,.home .chipbtn.on,.t-handbar .btn.primary,.t-turn.me) {
   background:linear-gradient(#ffe6a6,#d6a758);
   color:#251a11;
 }
-html[data-theme="realms"] :is(.card.back,.t-backs i,.backs i) {background:#123532;border-color:#ffe0a1}
+html[data-theme="realms"] :is(.card.back,.t-backs i,.backs i) { background:#123532; border-color:#ffe0a1 }
 html[data-theme="realms"] .card.back .inner {
   border-color:#be9a5e;
   background:radial-gradient(circle,transparent 41%,#eaca81 42% 43%,transparent 44% 46%,#ab925c 47%,transparent 48%),repeating-conic-gradient(from 15deg,#ffffff06 0deg 15deg,transparent 15deg 30deg),#123532;
 }
-html[data-theme="realms"] .card.back .inner b {font-family:Georgia,serif;color:#ffe7ac;transform:none;text-shadow:0 2px #051b20}
-html[data-theme="realms"] .t-pile[data-deck] .card {box-shadow:3px 3px #957b47,6px 6px #142122,0 12px 26px #0008}
-@media(max-aspect-ratio:1/1){
-  html[data-theme="realms"] body, html[data-theme="realms"] .tb {background-size:100% 100%,auto 100%;background-position:0 0,12% center}
-}
+html[data-theme="realms"] .card.back .inner b { font-family:Georgia,serif; color:#ffe7ac; transform:none; text-shadow:0 2px #051b20 }
+html[data-theme="realms"] .t-pile[data-deck] .card { box-shadow:3px 3px #957b47,6px 6px #142122,0 12px 26px #0008 }
