@@ -619,3 +619,9 @@ body:has(.home),.tb{background:radial-gradient(ellipse at 12% 21%,#158267,transp
 .response-cards .pickgrid { justify-content: center; --cw: clamp(88px, 25vw, 112px); }
 .response-cards .card { cursor: default; }
 .prompt .sheet:has(.response-cards) { animation: none; }
+
+/* Leave room for the tutorial above the Nope! prompt on short phones. */
+@media (max-height: 740px) {
+  body:has(.response-cards) .tut-coach.docked { max-height: 21dvh; overflow-y: auto; }
+  body:has(.tut-coach) .response-cards { height: 24dvh; }
+}

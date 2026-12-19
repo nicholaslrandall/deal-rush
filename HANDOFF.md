@@ -2,6 +2,10 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-19 · ChatGPT / Codex (short phone tutorial)
+- Limited tutorial coach height during Nope! decisions on short screens. The coach blocked the tabs at 320×568.
+- Muted Chrome touch tests switched views and played Nope! against the tutorial Heist at 320×568, 360×740, 375×812, 390×844, 1366×768 and 1920×1080. No unfinished code. Physical phone testing remains optional.
+
 ## 2026-12-19 · ChatGPT / Codex (Nope! decisions)
 - Added Action, My hand and My holdings views for responses and counters. Timer and game rules unchanged.
 - npm test passed with 500 wins and zero stalls. Muted Chrome fixtures at 375×812, 1366×768 and 1920×1080 verified switching and button positions. Nothing unfinished. Next check timed play on a physical phone.
