@@ -103,5 +103,41 @@ function artSlot(c) {
   return number >= 20 && number <= 105 ? number - 20 : 0;
 }
 
+// Copies of an action card share one illustration (every Payday looks the same),
+// and each money value has its own scene. Properties, Rent and Wild cards keep a
+// different picture on every card. ART_CHOICE holds the picture picked for each
+// group per deck theme (made with tools/art-chooser.html); a group with no
+// pick falls back to each card's own tile.
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const ART_GROUPS = [
+  ['a:passgo', 'Payday', range(76, 85)], ['a:nope', 'Nope!', range(61, 63)],
+  ['a:dealbreaker', 'Heist', [59, 60]], ['a:sly', 'Swipe', range(64, 66)],
+  ['a:forced', 'Swap', range(67, 69)], ['a:debt', 'Collect', range(70, 72)],
+  ['a:birthday', 'Party Time', range(73, 75)], ['a:doublerent', 'Double Up', [91, 92]],
+  ['a:house', 'House', range(86, 88)], ['a:hotel', 'Hotel', [89, 90]],
+  // Money cards can use any of the ten currency scenes.
+  ...[1, 2, 3, 4, 5, 10].map(v => ['m' + v, v + 'M money', range(0, 9), true])
+].map(([key, label, ids, money]) => ({ key, label, slots: ids.map(i => money ? 86 + i : i - 20) }));
+// Each money value gets its own currency scene, richer as the value climbs.
+const ART_CHOICE = {
+  stars: {
+    m1: 89, m2: 91, m3: 94, m4: 88, m5: 87, m10: 90,   // coin in hand, coin stacks, energy cell, gems, gold bars, vault
+    'a:passgo': 57, 'a:nope': 41, 'a:dealbreaker': 39, 'a:sly': 45, 'a:forced': 49,  // Orbital Drop, Ion Barrier, Corsair Raid, Hex Crawler, Dock Hustle
+    'a:debt': 50, 'a:birthday': 53, 'a:doublerent': 71, 'a:house': 66, 'a:hotel': 69 // Guild Bounty, Senate Gala, Twin Talons, Vesh Habitat, Regent Halo
+  },
+  realms: { m1: 86, m2: 88, m3: 90, m4: 94, m5: 93, m10: 92 }, // copper stag, silver hawks, jade, amber, coin purse, crown coin
+  magic: { m1: 86, m2: 87, m3: 88, m4: 93, m5: 94, m10: 95 }   // owl copper, moon silver, phoenix gold, necklace, gold bars, treasure vault
+};
+function artGroup(c) {
+  if (c.type === 'money') return 'm' + c.value;
+  if (c.type === 'action') return 'a:' + c.action;
+  return null;
+}
+function pickedSlot(c, picks) {
+  const slot = artSlot(c), key = artGroup(c), want = picks && key ? picks[key] : null;
+  const group = want == null ? null : ART_GROUPS.find(g => g.key === key);
+  return group && group.slots.includes(want) && (key[0] === 'm' || group.slots.includes(slot)) ? want : slot;
+}
+
 // Keep the catalog usable in the deck consistency test.
-if (typeof module !== 'undefined') module.exports = { deckTitles, currencies, artSlot, propertyNames };
+if (typeof module !== 'undefined') module.exports = { deckTitles, currencies, artSlot, propertyNames, ART_GROUPS, ART_CHOICE, artGroup, pickedSlot };

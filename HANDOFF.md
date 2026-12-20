@@ -2,6 +2,15 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-19 · Claude (property boards, AirDrop invite, one art per card kind, decluttered seats)
+- **State:** pushed through ba354e8 (property board + iOS hold-phones AirDrop invite). Later work below is local, not committed.
+- **Changed (local):**
+  - Opponent seats show a small tile only for each color group the player owns (count, slots, rent; buildings and card names when there's room). All seats use the same detail level; phones use compact tiles. Bill chips and bot difficulty moved off the seats (still in the 👁 holdings sheet).
+  - Copies of an action card share one illustration, and each money value has its own scene (`ART_GROUPS` / `ART_CHOICE` / `pickedSlot` in `public/decks.js`). Nick picked the Galaxy actions: Orbital Drop, Ion Barrier, Corsair Raid, Hex Crawler, Dock Hustle, Guild Bounty, Senate Gala, Twin Talons, Vesh Habitat, Regent Halo. Money scenes climb with value in all three themes. Properties, Rent and Wild cards keep a different picture on every card. Realms and Wizardry actions are still mixed (no picks yet).
+  - `tools/art-chooser.html`: local page to pick one picture per group per theme (serve the repo folder over http, e.g. `python3 -m http.server`, then open /tools/art-chooser.html). Picks are saved in localStorage `dr_art_choice`; copy them into `ART_CHOICE`.
+- **Checked:** npm test; muted headless Chrome at 375×812, 1366×768 and 1920×1080 with 3 and 5 players, no overflow.
+- **Next:** commit and push once Nick is out of his game. Realms/Wizardry action picks if he wants them.
+
 ## 2026-12-19 · Antigravity / Gemini (bespoke Nano Banana decks & boards for Galaxy, Realms, Wizardry)
 - **State:** live and working.
 - **Changed:**

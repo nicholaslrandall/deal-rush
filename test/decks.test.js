@@ -31,3 +31,26 @@ for (const theme of ['stars', 'realms', 'magic']) {
   }
 }
 console.log('Illustrated deck tests passed');
+
+// Card art picks: every copy in a group shows the chosen picture; bad picks fall back.
+{
+  const { ART_GROUPS, artGroup, pickedSlot } = require('../public/decks');
+  const { Game } = require('../game');
+  const deck = new Game([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+  const cards = [...deck.deck, ...deck.players.flatMap(p => p.hand)];
+  for (const g of ART_GROUPS) {
+    const copies = cards.filter(c => artGroup(c) === g.key);
+    assert.ok(copies.length, 'group has cards: ' + g.key);
+    if (g.key[0] !== 'm') for (const c of copies) assert.ok(g.slots.includes(artSlot(c)), g.key + ' covers ' + c.id);
+    const want = g.slots[g.slots.length - 1];
+    for (const c of copies) assert.equal(pickedSlot(c, { [g.key]: want }), want);
+    for (const c of copies) assert.equal(pickedSlot(c, { [g.key]: 9999 }), artSlot(c));
+  }
+  // Every saved choice must be a real picture of its own group.
+  const { ART_CHOICE } = require('../public/decks');
+  for (const [theme, picks] of Object.entries(ART_CHOICE)) {
+    assert.ok(deckTitles[theme], 'known theme ' + theme);
+    for (const [key, slot] of Object.entries(picks)) assert.ok(ART_GROUPS.find(g => g.key === key)?.slots.includes(slot), theme + ' ' + key);
+  }
+}
+console.log('card art picks ok');

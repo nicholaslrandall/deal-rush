@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deal Rush · card art chooser</title>
+<style>
+  body { margin: 0; padding: 20px 16px 120px; background: #0b182c; color: #fff; font: 15px/1.4 system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  p { margin: 0 0 14px; color: #b8c7dc; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; position: sticky; top: 0; background: #0b182c; padding: 8px 0; z-index: 2; }
+  .tabs button { padding: 8px 16px; border-radius: 10px; border: 1px solid #50779d; background: #13284a; color: #fff; font: 700 14px system-ui; cursor: pointer; }
+  .tabs button[aria-pressed="true"] { background: #ffe499; color: #1b1b1b; border-color: #ffe499; }
+  .tabs .n { margin-left: auto; align-self: center; color: #b8c7dc; font-size: 13px; }
+  section { margin-bottom: 18px; }
+  h2 { margin: 0 0 6px; font-size: 15px; }
+  h2 small { color: #8fa3bd; font-weight: 500; }
+  h2 small.ok { color: #7ee2a0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .t { position: relative; width: 108px; padding: 0; border: 3px solid transparent; border-radius: 12px; background: none; cursor: pointer; color: #fff; }
+  .t i { display: block; aspect-ratio: 1; border-radius: 9px; background: var(--scene) calc((var(--x) * 108 + 4) * 100% / 332) calc((var(--y) * 108 + 4) * 100% / 332) / 432% 432% no-repeat, #102442; }
+  .t span { display: block; padding: 3px 2px 0; font: 600 11px/1.2 system-ui; color: #b8c7dc; text-align: center; }
+  .t[aria-pressed="true"] { border-color: #ffe499; box-shadow: 0 0 16px #ffe49988; }
+  .t[aria-pressed="true"]::after { content: "✓"; position: absolute; right: 5px; top: 5px; width: 22px; height: 22px; border-radius: 50%; background: #ffe499; color: #111; font: 900 14px/22px system-ui; text-align: center; }
+  .t:hover { border-color: #fff8; }
+</style>
+</head>
+<body>
+<h1>Pick one picture for each kind of card</h1>
+<p>Every copy of that card (all 10 Paydays, every Rent card, every Wild, …) will use the picture you pick, for everyone. Properties keep their own art. Click a picture to choose it, click again to clear. Your picks save as you go.</p>
+<div class="tabs" id="tabs"></div>
+<div id="groups"></div>
+<script src="../public/decks.js"></script>
+<script>
+  const THEMES = { stars: 'Galaxy', realms: 'Realms', magic: 'Wizardry' };
+  const KEY = 'dr_art_choice';
+  let picks = JSON.parse(localStorage.getItem(KEY) || 'null') || JSON.parse(JSON.stringify(ART_CHOICE));
+  let theme = 'stars';
+  const save = () => localStorage.setItem(KEY, JSON.stringify(picks));
+  function tile(slot) { const t = slot % 16; return `--scene:url(../public/decks/${theme}-${Math.floor(slot / 16)}.webp);--x:${t % 4};--y:${Math.floor(t / 4)}`; }
+  function draw() {
+    const p = picks[theme] || (picks[theme] = {});
+    const done = ART_GROUPS.filter(g => p[g.key] != null).length;
+    document.getElementById('tabs').innerHTML = Object.entries(THEMES).map(([id, name]) =>
+      `<button data-theme="${id}" aria-pressed="${id === theme}">${name} (${ART_GROUPS.filter(g => (picks[id] || {})[g.key] != null).length}/${ART_GROUPS.length})</button>`).join('') +
+      `<span class="n">${done} of ${ART_GROUPS.length} picked</span>`;
+    document.getElementById('groups').innerHTML = ART_GROUPS.map(g => `<section><h2>${g.label} <small class="${p[g.key] != null ? 'ok' : ''}">${p[g.key] != null ? '✓ picked' : 'not picked: copies stay mixed'}</small></h2><div class="row">
+      ${[...new Set(g.slots)].map(s => `<button class="t" data-g="${g.key}" data-s="${s}" aria-pressed="${p[g.key] === s}"><i style="${tile(s)}"></i><span>${(deckTitles[theme][s] || '')}</span></button>`).join('')}
+    </div></section>`).join('');
+  }
+  document.addEventListener('click', e => {
+    const tb = e.target.closest('[data-theme]'); if (tb) { theme = tb.dataset.theme; draw(); return; }
+    const b = e.target.closest('.t'); if (!b) return;
+    const p = picks[theme], g = b.dataset.g, s = +b.dataset.s;
+    if (p[g] === s) delete p[g]; else p[g] = s;
+    save(); const y = scrollY; draw(); scrollTo(0, y);
+  });
+  draw();
+</script>
+</body>
+</html>
