@@ -2,6 +2,9 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-20 · ChatGPT (favicons)
+- Added a stacked cash card tab icon. Existing deck and gallery edits remain separate. npm test passed. No pending icon work.
+
 ## 2026-12-19 · Claude (property boards, AirDrop invite, one art per card kind, decluttered seats)
 - **State:** pushed through ba354e8 (property board + iOS hold-phones AirDrop invite). Later work below is local, not committed.
 - **Changed (local):**
