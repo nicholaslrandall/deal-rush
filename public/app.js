@@ -235,13 +235,42 @@ function colSet(p, color, clickable) {
   }).join('');
   return `<div class="cset ${full ? 'full' : ''}" style="--c:${k.hex}"><div class="cset-h ${k.dark ? 'dark' : ''}"><span>${full ? '★ ' : ''}${esc(SHORT_COLOR[color])} <i>${Math.min(g.cards.length, k.size)}/${k.size}</i></span><em>${rentOf(p, color)}M</em></div><div class="cset-b">${rows}${bld}</div></div>`;
 }
-// phone / extreme-pressure seats: named color chip with wild & building markers + live rent
-function chipSet(p, color, clickable) {
-  const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
-  const wild = g.cards.find(c => c.type === 'wild');
-  [...g.cards, g.house, g.hotel].filter(Boolean).forEach(c => { seenNext.add(c.id); CARDS.set(c.id, c); });
-  const act = clickable && wild ? `${on(e => { e.stopPropagation(); moveWild(wild, color); })} role="button" tabindex="0"` : '';
-  return `<span class="t-chip ${full ? 'full' : ''} ${k.dark ? 'dark' : ''} ${clickable && wild ? 'canmove' : ''}" style="--c:${k.hex}" ${g.cards[0] ? `data-cid="${esc(g.cards[0].id)}"` : ''} ${act}><i>${full ? '★ ' : ''}${esc(SHORT_COLOR[color])} ${Math.min(g.cards.length, k.size)}/${k.size}</i>${wild ? `<u class="wpip" title="${clickable ? 'Tap to move Wild' : 'Contains a Wild'}">W${clickable ? '⇄' : ''}</u>` : ''}${g.house ? '🏠' : ''}${g.hotel ? '🏨' : ''}<b>${rentOf(p, color)}M</b></span>`;
+// Property board: every player gets the same fixed grid of all ten color groups,
+// one slot per card a set needs, so you can compare what everyone holds at a glance.
+const WILD_ANY = 'conic-gradient(from 90deg,#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)';
+function boardHTML(p, clickable) {
+  const tiles = ORDER.map(color => {
+    const k = COLORS[color], g = p.sets[color], cards = g ? g.cards : [], full = p.complete.includes(color);
+    const n = Math.min(cards.length, k.size), extra = cards.length - n;
+    let fresh = '';
+    [...cards, g && g.house, g && g.hotel].filter(Boolean).forEach(c => { if (!firstPaint && !seen.has(c.id)) fresh = 'fresh'; seenNext.add(c.id); CARDS.set(c.id, c); });
+    const slots = Array.from({ length: k.size }, (_, i) => {
+      const c = cards[i]; if (!c) return '<i class="pb-e"></i>';
+      const wild = c.type === 'wild', bg = wild ? (c.any ? WILD_ANY : `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)`) : '';
+      return `<i class="pb-c ${wild ? 'w' : ''}" data-cid="${esc(c.id)}" ${bg ? `style="--w:${bg}"` : ''}><span>${esc(wild ? 'Wild' : cardTitle(c))}</span></i>`;
+    }).join('');
+    const wild = cards.find(c => c.type === 'wild');
+    const act = clickable && wild ? `${on(e => { e.stopPropagation(); moveWild(wild, color); })} role="button" tabindex="0" title="Move your Wild"` : '';
+    const names = cards.map(c => c.type === 'wild' ? 'Wild' : cardTitle(c)).concat(g && g.house ? ['House'] : [], g && g.hotel ? ['Hotel'] : []).join(', ');
+    return `<div class="pb-t ${n ? 'own' : ''} ${full ? 'full' : ''} ${k.dark ? 'dark' : ''} ${clickable && wild ? 'canmove' : ''} ${fresh}" style="--c:${k.hex}" ${act} aria-label="${esc(k.label)}: ${n}/${k.size}${names ? ' (' + esc(names) + ')' : ''}" ${names ? `title="${esc(k.label)}: ${esc(names)}"` : ''}>
+      <div class="pb-h"><span class="pb-n">${esc(SHORT_COLOR[color])}</span><b>${full ? '★' : ''}${n}/${k.size}${extra > 0 ? `<sup>+${extra}</sup>` : ''}</b></div>
+      <div class="pb-s">${slots}</div>
+      ${n ? `<div class="pb-f">${g.house ? '<u>🏠</u>' : ''}${g.hotel ? '<u>🏨</u>' : ''}${wild ? `<u class="pb-w">W${clickable ? '⇄' : ''}</u>` : ''}<em>${rentOf(p, color)}M</em></div>` : ''}
+    </div>`;
+  }).join('');
+  return `<div class="pb-g">${tiles}</div>`;
+}
+// Pick 5 or 10 columns, then the richest detail level that fits the space.
+function fitBoards() {
+  document.querySelectorAll('.t-board').forEach(b => {
+    const w = b.clientWidth;
+    b.classList.toggle('c10', (w >= 420 || (b.classList.contains('mine') && w >= 300)) && !b.classList.contains('modal'));
+    const tile = (b.classList.contains('c10') ? w / 10 : w / 5) - 4;
+    b.classList.remove('rich', 'mid', 'strip');
+    if (tile >= 74) { b.classList.add('rich'); if (b.scrollHeight <= b.clientHeight + 1) return; b.classList.remove('rich'); }
+    if (tile >= 44) { b.classList.add('mid'); if (b.scrollHeight <= b.clientHeight + 1) return; b.classList.remove('mid'); }
+    if (b.scrollHeight > b.clientHeight + 1) b.classList.add('strip');
+  });
 }
 
 // ---------- screens ----------
@@ -280,8 +309,8 @@ function fitBox(box, H, step, max, min) {
 function fitAll() {
   if (!V) return;
   const small = innerWidth < 860;
-  document.querySelectorAll('.t-sets.fit').forEach(b => {
-    const mine = b.classList.contains('mine');
+  document.querySelectorAll('.t-sets.fit.mine').forEach(b => {
+    const mine = true;
     if (small && !mine) { // phones show named set chips for opponents: tighten them if a crowded seat would spill over
       const seat = b.closest('.t-seat'), ch = seat && seat.querySelector('.t-chips'); if (!ch) return;
       seat.classList.remove('cols', 'chips', 'dense', 'dense2');
@@ -321,6 +350,7 @@ function fitAll() {
     }
   });
   fitBands();
+  fitBoards();
 }
 function fitBands() {
   // Group measurements before writes so equally crowded cards share each layout.
@@ -419,12 +449,21 @@ function lobbyHTML() {
 }
 // In-person invite: a big QR their camera can scan, plus the share sheet (AirDrop on iPhone).
 function inviteNearby(url) {
+  // Keep the invite link in Safari's address bar: holding two iPhones top to top
+  // (iOS 17+) AirDrops the page that's open, so the page itself is the invite.
+  try { history.replaceState(null, '', '?room=' + lobby.code); } catch { }
   const qr = window.DR_QR ? DR_QR.qrSVG(url) : '';
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const share = async () => { try { await navigator.share({ title: 'Deal Rush', text: 'Join my Deal Rush game!', url }); } catch { } };
   openModal(() => `<h2>Invite someone nearby</h2>
-    <div class="sub">Have them point their phone camera at this code, or AirDrop the link.</div>
+    ${ios && !app ? `<div class="tapinvite"><div class="tapphones" aria-hidden="true"><i></i><i></i></div>
+      <div><b>Hold the top of your iPhone near the top of theirs.</b><br>Keep both unlocked, with this screen open. When AirDrop pops up, tap <b>Share</b>. They tap the link and land in room <b>${esc(lobby.code)}</b>.</div></div>
+      <div class="sub" style="margin-top:6px">Not working? Turn on AirDrop and “Bringing Devices Together” (Settings › General › AirDrop), or use one of the options below.</div>`
+    : `<div class="sub">${ios ? 'Phone-to-phone AirDrop only works in Safari, so use the Share button below.' : 'Have them scan this code with their phone camera, or share the link.'}</div>`}
     <div class="qrbox">${qr}<b>${esc(lobby.code)}</b></div>
     <div class="opts">
-      ${navigator.share ? `<button class="opt primary" ${on(async () => { try { await navigator.share({ title: 'Deal Rush', text: 'Join my Deal Rush game!', url }); } catch { } })}>📡 AirDrop / Share link</button>` : ''}
+      ${navigator.share ? `<button class="opt primary" ${on(share)}>📡 AirDrop / Share link</button>` : ''}
       <button class="opt" ${on(async () => { try { await navigator.clipboard.writeText(url); toast('Link copied!'); } catch { prompt('Copy this link', url); } })}>🔗 Copy link</button>
       <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Done</button>
     </div>`);
@@ -482,9 +521,7 @@ function gameHTML() {
         <div class="t-bankbox">${bills(o, smallBills())}${plaque(o)}</div>
       </div>
       ${bills(o, 4).replace('class="t-bills"', 'class="t-bills mob-bills"')}
-      <div class="t-sets fit" data-sets>${setsOf(o) || '<div class="t-empty">No properties yet</div>'}</div>
-      <div class="t-cols">${colsOf(o) || '<div class="t-empty">No properties yet</div>'}</div>
-      <div class="t-chips">${ORDER.filter(c => o.sets[c]).map(c => chipSet(o, c)).join('') || '<span class="t-empty">No properties yet</span>'}</div>
+      <div class="t-board" data-sets>${boardHTML(o)}</div>
     </div>`).join('')}</section>`;
 
   // ---- middle of the table ----
@@ -515,7 +552,7 @@ function gameHTML() {
       <div class="t-label">${lobby && lobby.members.find(x => x.id === myId && x.card) ? `<span class="nx-mini">${face(myId, '')}</span>` : ''}<span class="t-mytitle">Your properties</span> ${pips(me.complete.length)}</div>
       <div class="t-sets fit mine" data-mine-sets>${setsOf(me, true) || '<div class="t-empty">Play property cards to build sets</div>'}</div>
       <div class="t-cols mine">${colsOf(me, true) || '<div class="t-empty">Play property cards to build sets</div>'}</div>
-      <div class="t-chips mine">${ORDER.filter(c => me.sets[c]).map(c => chipSet(me, c, canPlay)).join('') || '<span class="t-empty">Play property cards to build sets</span>'}</div>
+      <div class="t-chips mine"><div class="t-board mine">${boardHTML(me, canPlay)}</div></div>
     </div>
   </section>`;
 
@@ -538,6 +575,7 @@ function whoPanel(id, label) {
   return `<div class="who"><div class="who-h"><span>${label}</span><b>${o.bot ? '🤖 ' : ''}${esc(o.name)} ${lvTag(o.id)}${diffTag(o.id)}</b>
     <span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span class="cashpill ${sum(o.bank) ? '' : 'zero'}"><small>BANK</small><b>${sum(o.bank)}M</b></span>
     <span class="stars">${[0, 1, 2].map(k => `<i class="${k < o.complete.length ? 'on' : ''}">★</i>`).join('')}</span></div>
+    <div class="t-board modal">${boardHTML(o)}</div>
     <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
     <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
     ${id === myId ? '' : `<button class="who-more" ${on(() => showPlayer(o))}>See all their cards ›</button>`}</div>`;
@@ -623,6 +661,7 @@ function promptHTML(me) {
 function openModal(fn) {
   cur = 'd'; REG.d = [];
   const m = $('#modal'); m.innerHTML = `<div class="backdrop" ${on(closeModal)}></div><div class="sheet">${fn()}</div>`; m.classList.add('open');
+  requestAnimationFrame(fitBoards);
 }
 function closeModal() { const m = $('#modal'); m.classList.remove('open'); m.innerHTML = ''; }
 function sheet(title, sub, big, opts) {
@@ -1062,7 +1101,7 @@ function pidEl(id, what) {
   const vis = (...els) => els.find(e => e && e.offsetWidth);
   if (id === myId) return (what === 'bank' ? vis(document.querySelector('[data-mine-bank]')) : vis(document.querySelector('[data-mine-sets]'), document.querySelector('.t-cols.mine'), document.querySelector('.t-chips.mine'))) || document.querySelector('.t-hand');
   const seat = document.querySelector(`.t-seat[data-pid="${id}"]`); if (!seat) return null;
-  return (what === 'bank' ? vis(seat.querySelector('.t-cash')) : vis(seat.querySelector('[data-sets]'), seat.querySelector('.t-cols'), seat.querySelector('.t-chips'))) || seat;
+  return (what === 'bank' ? vis(seat.querySelector('.t-cash')) : vis(seat.querySelector('[data-sets]'))) || seat;
 }
 function center(el) { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 60)]; }
 let wordFree = 0;
