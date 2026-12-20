@@ -33,7 +33,7 @@ const deckTitles = {
     "Honeywold", "Ferncombe", "Ithra's Arch", "Pinegarth",
     "Vaelin Crest", "Moonsund", "Northwyke", "Dawnfell",
     "Briarspan", "Evensail", "Tharn Forge", "Weirhelm",
-    "Stag of Nyth", "Briarwain", "Drok's Engine", "Iceward",
+    "Stag of Nyth", "Briarwain", "Ironbrook Mill", "Iceward",
     "Frostmaw", "Emberveil", "Fox of Leth", "Rauth Mane",
     "Sunskeld", "Iriel Wyrm", "Elderspark", "Khazren Raid",
     "Veyr's Crown", "Haldric Ward", "Rimewall", "Sundering",
@@ -121,12 +121,20 @@ const ART_GROUPS = [
 // Each money value gets its own currency scene, richer as the value climbs.
 const ART_CHOICE = {
   stars: {
-    m1: 89, m2: 91, m3: 94, m4: 88, m5: 87, m10: 90,   // coin in hand, coin stacks, energy cell, gems, gold bars, vault
-    'a:passgo': 57, 'a:nope': 41, 'a:dealbreaker': 39, 'a:sly': 45, 'a:forced': 49,  // Orbital Drop, Ion Barrier, Corsair Raid, Hex Crawler, Dock Hustle
-    'a:debt': 50, 'a:birthday': 53, 'a:doublerent': 71, 'a:house': 66, 'a:hotel': 69 // Guild Bounty, Senate Gala, Twin Talons, Vesh Habitat, Regent Halo
+    m1: 89, m2: 95, m3: 94, m4: 88, m5: 87, m10: 91,
+    'a:passgo': 57, 'a:nope': 41, 'a:dealbreaker': 39, 'a:sly': 45, 'a:forced': 49,
+    'a:debt': 50, 'a:birthday': 53, 'a:doublerent': 71, 'a:house': 66, 'a:hotel': 69
   },
-  realms: { m1: 86, m2: 88, m3: 90, m4: 94, m5: 93, m10: 92 }, // copper stag, silver hawks, jade, amber, coin purse, crown coin
-  magic: { m1: 86, m2: 87, m3: 88, m4: 93, m5: 94, m10: 95 }   // owl copper, moon silver, phoenix gold, necklace, gold bars, treasure vault
+  realms: {
+    m1: 86, m2: 88, m3: 90, m4: 94, m5: 95, m10: 93,
+    'a:dealbreaker': 39, 'a:nope': 43, 'a:sly': 45, 'a:forced': 47, 'a:debt': 51,
+    'a:birthday': 53, 'a:passgo': 60, 'a:house': 67, 'a:hotel': 70, 'a:doublerent': 72
+  },
+  magic: {
+    m1: 86, m2: 87, m3: 88, m4: 93, m5: 94, m10: 95,
+    'a:dealbreaker': 40, 'a:nope': 41, 'a:sly': 44, 'a:forced': 48, 'a:debt': 50,
+    'a:birthday': 53, 'a:passgo': 56, 'a:house': 68, 'a:hotel': 70, 'a:doublerent': 71
+  }
 };
 function artGroup(c) {
   if (c.type === 'money') return 'm' + c.value;

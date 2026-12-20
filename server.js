@@ -4,6 +4,7 @@ const { Game } = require('./game');
 const { botMove, choosePay, LEVELS } = require('./bot');
 
 const PORT = process.env.PORT || 3000;
+const IS_PROD = !!process.env.RENDER || process.env.NODE_ENV === 'production';
 const PUB = path.join(__dirname, 'public');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.json': 'application/json' };
 
@@ -22,7 +23,7 @@ const server = http.createServer((req, res) => {
   fs.readFile(fp, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     const ext = path.extname(fp);
-    res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': ext === '.webp' ? 'public, max-age=86400' : 'no-cache' });
+    res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': IS_PROD && ext === '.webp' ? 'public, max-age=86400' : 'no-store' });
     res.end(data);
   });
 });
@@ -190,7 +191,7 @@ wss.on('connection', ws => {
   const joined = () => ws.send(JSON.stringify({ t: 'joined', code: room.code, token: me.token, id: me.id }));
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
-    const account = require('./admission')(m.access,'deal-rush');
+    const account = require('./admission')(m.access,'deal-rush') || (!NEXUS_KEY && !IS_PROD ? { uid: 'local', name: cleanName(m.name || 'Player'), nx: null } : null);
     if (['create','join','restore','leave'].includes(m.t) && !account) return err('Sign in again at Nick’s Nexus to play.');
     const card = cleanCard(m.card), nx = account?.nx, name = cleanName(account?.name);
     if(card)card.name=name;

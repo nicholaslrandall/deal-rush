@@ -62,7 +62,7 @@ try { const s = JSON.parse(localStorage.getItem('dr_session')), live = sessionSt
 if (askResume && roomParam) { const s = JSON.parse(localStorage.getItem('dr_session')); if (s.code === roomParam) { roomParam = ''; history.replaceState(null, '', location.pathname); } }
 
 // ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
-const NXQ = window.NexusParams, NEXUS_HUB = 'https://nicks-nexus.com';
+const NXQ = window.NexusParams || new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.com';
 let startMode = NXQ.get('mode') === 'create' ? NXQ.get('mode') : null, nxCard = S.get('dr_card');
 const LEARN = NXQ.get('mode') === 'learn' && !roomParam; // offline "Learn to play" tutorial
 const LEVELS = [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], levelName = d => (LEVELS.find(x => x[0] === d) || [, 'Normal'])[1];
@@ -170,7 +170,7 @@ function deckArt(c) {
   const slot = cardSlot(c);
   const caption = c.type === 'prop' ? (LEARN ? c.name : '') : cardTitle(c);
   const tile = slot % 16;
-  const style = `--scene:url(decks/${theme}-${Math.floor(slot / 16)}.webp);--x:${tile % 4};--y:${Math.floor(tile / 4)}`;
+  const style = `--scene:url(decks/${theme}-${Math.floor(slot / 16)}.webp?v=6);--x:${tile % 4};--y:${Math.floor(tile / 4)}`;
   return `<div class="deck-art" style="${style}">${caption ? `<span>${esc(caption)}</span>` : ''}</div>`;
 }
 function cardHTML(c, cls = '', attrs = '') {
@@ -188,8 +188,9 @@ function cardHTML(c, cls = '', attrs = '') {
     return `<div class="card wild ${cls}" ${attrs}><div class="inner">${v}<div class="band" style="--b:linear-gradient(100deg,${A.hex} 50%,${B.hex} 50%);text-shadow:0 1px 2px rgba(0,0,0,.6)">${c.color ? `Wild · ${esc(SHORT_COLOR[c.color])}` : 'Wild'}</div>${deckArt(c)}<div class="wildbody">${rentTable(a, true)}${rentTable(b, true)}</div><div class="wildtag">${c.color ? esc(COLORS[c.color].label) : 'PROPERTY WILD'}</div></div></div>`;
   }
   if (c.type === 'rent') {
+    const themed = !!deckTitles[document.documentElement.dataset.theme];
     const bg = c.any ? 'class="circ rainbow"' : `class="circ" style="background:linear-gradient(135deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)"`;
-    return `<div class="card rent ${cls}" ${attrs}><div class="inner">${v}<div class="actlbl" style="color:#999">ACTION</div>${deckArt(c)}<div ${bg}><b>RENT</b></div><div class="desc">${c.any ? 'One player pays you rent for any color you own.' : 'All players pay rent for one of these colors.'}</div></div></div>`;
+    return `<div class="card rent ${c.any ? 'any' : ''} ${cls}" ${attrs}><div class="inner">${v}<div class="actlbl" style="color:#999">ACTION</div>${themed ? '' : deckArt(c)}<div ${bg}><b>RENT</b></div><div class="desc">${c.any ? 'One player pays you rent for any color you own.' : 'All players pay rent for one of these colors.'}</div></div></div>`;
   }
   const k = ACT[c.action] || ACT.passgo;
   return `<div class="card action ${cls}" ${attrs} style="--a:${k.a};--a2:${k.a2}"><div class="inner">${v}<div class="actlbl">ACTION</div>${deckArt(c)}<div class="circ"><b>${esc(c.name)}</b><small>${c.value}M</small></div><div class="desc">${k.d}</div></div></div>`;
@@ -627,7 +628,7 @@ function promptHTML(me) {
           $('.response-cards').previousElementSibling.children[i].focus({ preventScroll: true });
         })}>${label}</button>`).join('')}</div>
       <div class="response-cards">${responseView === 1
-        ? `<div class="pickgrid">${V.hand.map(c => cardHTML(c)).join('')}</div>`
+        ? `<div class="pickgrid">${sortCards(V.hand).map(c => cardHTML(c)).join('')}</div>`
         : responseView === 2
           ? whoPanel(myId, 'Your holdings')
           : whoPanel(counter ? target : pd.actor, counter ? 'Blocking you' : 'Coming for you') +
@@ -637,27 +638,53 @@ function promptHTML(me) {
   }
   if (pd.stage === 'pay' && target === myId) {
     const key = pd.uid + '-' + pd.idx; if (key !== payKey) { payKey = key; paySel = new Set(); }
-    const items = [...me.bank.map(c => ({ c, g: 'Bank' }))];
-    for (const col of ORDER) if (me.sets[col]) { const g = me.sets[col]; [...g.cards, g.house, g.hotel].filter(Boolean).forEach(c => items.push({ c, g: COLORS[col].label + (me.complete.includes(col) ? ' ★' : '') })); }
-    const pay = items.filter(x => x.c.value > 0);
-    let tot = sum(pay.filter(x => paySel.has(x.c.id)).map(x => x.c));
+    const groups = [];
+    const bankPay = sortPayCards(me.bank.filter(c => c.value > 0));
+    if (bankPay.length) groups.push(['Bank', bankPay]);
+    for (const col of ORDER) if (me.sets[col]) {
+      const g = me.sets[col];
+      const setPay = sortPayCards([...g.cards, g.house, g.hotel].filter(c => c && c.value > 0));
+      if (setPay.length) groups.push([COLORS[col].label + (me.complete.includes(col) ? ' ★' : ''), setPay]);
+    }
+    const pay = groups.flatMap(([, cs]) => cs);
+    let tot = sum(pay.filter(c => paySel.has(c.id)));
     const ready = () => tot >= pd.amount || paySel.size === pay.length;
+    function syncPayUI() {
+      const need = pd.amount - tot;
+      const amt = $('.payment .pay-amt'), rem = $('.payment .pay-remain'), clr = $('.payment .pay-clear');
+      const totalWrap = $('.payment .paytotal'), button = $('.payment .opts .primary');
+      if (amt) amt.textContent = tot + 'M / ' + pd.amount + 'M';
+      if (rem) { rem.textContent = ready() ? (need <= 0 ? 'Ready ✓' : 'All in ✓') : need + 'M more'; rem.classList.toggle('ok', ready()); }
+      if (totalWrap) totalWrap.classList.toggle('ok', ready());
+      if (clr) clr.hidden = paySel.size === 0;
+      if (button) { button.disabled = !ready(); button.textContent = 'Pay ' + tot + 'M'; }
+      if (LEARN) tutPaint();
+    }
     function togglePayment(c, el) {
       if (paySel.delete(c.id)) tot -= c.value;
       else { paySel.add(c.id); tot += c.value; }
       el.classList.toggle('sel', paySel.has(c.id));
-      const amount = $('.payment .paytotal'), button = $('.payment .opts .primary');
-      amount.textContent = tot + 'M / ' + pd.amount + 'M';
-      amount.classList.toggle('ok', ready());
-      button.disabled = !ready();
-      button.textContent = 'Pay ' + tot + 'M';
-      if (LEARN) tutPaint();
+      syncPayUI();
     }
-    const groups = {}; pay.forEach(x => (groups[x.g] = groups[x.g] || []).push(x.c));
-    return `<div class="prompt"><div class="sheet payment">${clockHTML('insheet')}<h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay. No change is given.</div><div class="payment-list">${whoPanel(pd.actor, 'Paying')}
-      ${Object.entries(groups).map(([g, cs]) => `<div class="pgroup"><h4>${esc(g)}</h4><div class="pickgrid">${cs.map(c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(e => togglePayment(c, e.target.closest('.card'))))).join('')}</div></div>`).join('')}
-      </div><div class="paytotal ${ready() ? 'ok' : ''}">${tot}M / ${pd.amount}M</div>
-      <div class="opts"><button class="opt primary" ${ready() ? '' : 'disabled'} ${on(() => ready() && move({ type: 'pay', cards: [...paySel].filter(id => pay.some(x => x.c.id === id)) }))}>Pay ${tot}M</button></div></div></div>`;
+    function clearPayment() {
+      paySel.clear(); tot = 0;
+      document.querySelectorAll('.payment .pickgrid .card.sel').forEach(el => el.classList.remove('sel'));
+      syncPayUI();
+    }
+    const need = pd.amount - tot;
+    const isOk = ready();
+    return `<div class="prompt"><div class="sheet payment"><div class="pay-head">${clockHTML('insheet')}<h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay · No change given</div></div>
+      <div class="payment-list">
+      ${groups.map(([g, cs]) => `<div class="pgroup"><h4><span>${esc(g)}</span><b>${sum(cs)}M</b></h4><div class="pickgrid">${cs.map(c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(e => togglePayment(c, e.target.closest('.card'))))).join('')}</div></div>`).join('')}
+      </div>
+      <div class="paybar">
+        <div class="paybar-top">
+          <div class="paytotal ${isOk ? 'ok' : ''}"><span class="pay-amt">${tot}M / ${pd.amount}M</span></div>
+          <span class="pay-remain ${isOk ? 'ok' : ''}">${isOk ? (need <= 0 ? 'Ready ✓' : 'All in ✓') : need + 'M more'}</span>
+          <button type="button" class="pay-clear" ${paySel.size ? '' : 'hidden'} ${on(clearPayment)}>Clear</button>
+        </div>
+        <div class="opts"><button class="opt primary" ${isOk ? '' : 'disabled'} ${on(() => ready() && move({ type: 'pay', cards: [...paySel].filter(id => pay.some(c => c.id === id)) }))}>Pay ${tot}M</button></div>
+      </div></div></div>`;
   }
   return '';
 }
@@ -670,12 +697,13 @@ function openModal(fn) {
 }
 function closeModal() { const m = $('#modal'); m.classList.remove('open'); m.innerHTML = ''; }
 function sheet(title, sub, big, opts) {
+  const grid = opts.length >= 4 && opts.every(o => o.sw) ? ' grid2' : '';
   openModal(() => `<h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}${big ? `<div class="big">${big}</div>` : ''}
-    <div class="opts">${opts.map(o => `<button class="opt ${o.primary ? 'primary' : ''}" ${on(() => { closeModal(); o.fn(); })}>${o.sw ? `<span class="sw" style="background:${o.sw}"></span>` : ''}${o.label}${o.r ? `<span class="r">${o.r}</span>` : ''}</button>`).join('')}
+    <div class="opts${grid}">${opts.map(o => `<button class="opt ${o.primary ? 'primary' : ''}" ${on(() => { closeModal(); o.fn(); })}>${o.sw ? `<span class="sw" style="background:${o.sw}"></span>` : ''}${o.label}${o.r ? `<span class="r">${o.r}</span>` : ''}</button>`).join('')}
     <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Cancel</button></div>`);
 }
 function showCards(title, cards) {
-  openModal(() => `<h2>${esc(title)}</h2><div class="pickgrid" style="margin-top:12px">${cards.map(c => cardHTML(c)).join('') || '<div class="hint">Nothing here.</div>'}</div>
+  openModal(() => `<h2>${esc(title)}</h2><div class="pickgrid" style="margin-top:12px">${sortCards(cards).map(c => cardHTML(c)).join('') || '<div class="hint">Nothing here.</div>'}</div>
     <div class="opts" style="margin-top:14px"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`);
 }
 function smallBills() { return innerWidth < 860 ? 4 : (V && V.players.length >= 5 ? 4 : 6); }
@@ -683,7 +711,7 @@ function showPlayer(o) {
   openModal(() => `<h2>${o.bot ? '🤖 ' : ''}${esc(o.name)}</h2><div class="sub">${o.handCount} cards in hand · ${o.complete.length}/3 full sets · ${sum(o.bank)}M bank</div>
     ${whoPanel(o.id, o.complete.length >= 2 ? '⚠️ 1 set from winning' : `${o.complete.length}/3 sets`).replace(/<button class="who-more"[\s\S]*?<\/button>/, '')}
     <div class="pgroup"><h4>Full cards</h4><div class="sets" style="--mw:74px">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false)).join('') || '<div class="hint">None yet</div>'}</div></div>
-    <div class="pgroup"><h4>Bank · ${sum(o.bank)}M</h4><div class="pickgrid" style="--cw:58px">${o.bank.map(c => cardHTML(c)).join('') || '<div class="hint">Empty</div>'}</div></div>
+    <div class="pgroup"><h4>Bank · ${sum(o.bank)}M</h4><div class="pickgrid" style="--cw:58px">${sortPayCards(o.bank).map(c => cardHTML(c)).join('') || '<div class="hint">Empty</div>'}</div></div>
     <div class="opts"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`);
 }
 function showTable() {
@@ -707,7 +735,7 @@ function showRules() {
     <div class="opts"><button class="opt primary" style="justify-content:center" ${on(closeModal)}>Got it</button></div>`);
 }
 function pick(title, sub, groups, cb) { // groups: [{label, cards:[{card, data}]}]
-  openModal(() => `<h2>${title}</h2><div class="sub">${sub}</div>${groups.map(g => `<div class="pgroup"><h4>${esc(g.label)}</h4><div class="pickgrid">${g.cards.map(x => cardHTML(x.card, '', on(() => { closeModal(); cb(x.data); }))).join('')}</div></div>`).join('') || '<div class="hint">Nothing to pick.</div>'}
+  openModal(() => `<h2>${title}</h2><div class="sub">${sub}</div>${groups.map(g => `<div class="pgroup"><h4>${esc(g.label)}</h4><div class="pickgrid">${g.cards.slice().sort((a, b) => handRank(a.card) - handRank(b.card)).map(x => cardHTML(x.card, '', on(() => { closeModal(); cb(x.data); }))).join('')}</div></div>`).join('') || '<div class="hint">Nothing to pick.</div>'}
     <div class="opts"><button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Cancel</button></div>`);
 }
 
@@ -742,7 +770,18 @@ function tapHand(c, card) {
   const bank = { label: `Put in bank`, r: `${c.value}M`, fn: () => move({ type: 'bank', card: c.id }) };
   if (c.type === 'money') opts.push({ ...bank, primary: true });
   else if (c.type === 'prop') opts.push({ label: 'Play property', primary: true, sw: COLORS[c.colors[0]].hex, fn: () => move({ type: 'prop', card: c.id, color: c.colors[0] }) });
-  else if (c.type === 'wild') c.colors.forEach((col, i) => opts.push({ label: `Play as ${COLORS[col].label}`, primary: !c.any && i === 0, sw: COLORS[col].hex, fn: () => move({ type: 'prop', card: c.id, color: col }) }));
+  else if (c.type === 'wild') {
+    const me = V.players.find(p => p.id === myId);
+    c.colors.forEach(col => {
+      const owned = me && me.sets[col] ? me.sets[col].cards.length : 0;
+      opts.push({
+        label: `Play as ${COLORS[col].label}`,
+        sw: COLORS[col].hex,
+        r: owned ? `${owned}/${COLORS[col].size}` : undefined,
+        fn: () => move({ type: 'prop', card: c.id, color: col })
+      });
+    });
+  }
   else if (c.type === 'rent') { opts.push({ label: 'Charge rent', primary: true, fn: () => playRent(c) }); opts.push(bank); }
   else if (c.action === 'nope' || c.action === 'doublerent') { opts.push({ ...bank, primary: true }); }
   else { opts.push({ label: `Play ${esc(cardTitle(c))}`, primary: true, fn: () => playAction(c) }); opts.push(bank); }
@@ -787,7 +826,7 @@ function rentOf(p, col) {
 }
 function playRent(c) {
   const me = V.players.find(p => p.id === myId);
-  const cols = c.colors.filter(col => rentOf(me, col) > 0);
+  const cols = c.colors.filter(col => rentOf(me, col) > 0).sort((a, b) => rentOf(me, b) - rentOf(me, a) || ORDER.indexOf(a) - ORDER.indexOf(b));
   if (!cols.length) return toast("You don't own any properties of these colors");
   const dbl = V.hand.find(x => x.action === 'doublerent') && V.playsLeft >= 2 ? V.hand.find(x => x.action === 'doublerent') : null;
   const fire = (col, target) => {
@@ -799,7 +838,13 @@ function playRent(c) {
   };
   const afterColor = col => c.any ? choosePlayer(`Who pays ${rentOf(me, col)}M?`, o => fire(col, o.id)) : fire(col);
   if (cols.length === 1) return afterColor(cols[0]);
-  sheet('Charge rent for…', c.any ? 'One player pays.' : 'Every other player pays.', '', cols.map(col => ({ label: COLORS[col].label, sw: COLORS[col].hex, r: `${rentOf(me, col)}M`, fn: () => afterColor(col) })));
+  const maxRent = rentOf(me, cols[0]);
+  const singleBest = cols.filter(x => rentOf(me, x) === maxRent).length === 1;
+  sheet('Charge rent for…', c.any ? 'One player pays.' : 'Every other player pays.', '', cols.map(col => {
+    const r = rentOf(me, col);
+    const isBest = r === maxRent;
+    return { label: COLORS[col].label, primary: isBest, sw: COLORS[col].hex, r: isBest && singleBest ? `${r}M · Best` : `${r}M`, fn: () => afterColor(col) };
+  }));
 }
 function moveWild(c, from) {
   if (c.type !== 'wild') return;
@@ -959,6 +1004,8 @@ const SFX = {
 // ---------- quality of life ----------
 const RANK = { money: 0, prop: 1, wild: 2, rent: 3, action: 4 };
 function handRank(c) { return RANK[c.type] * 1000 + (c.type === 'prop' || c.type === 'wild' ? ORDER.indexOf(c.colors[0]) * 10 : 0) + (c.type === 'action' ? Object.keys(ACT).indexOf(c.action) * 10 : 0) + (c.value || 0); }
+const sortCards = cs => cs.slice().sort((a, b) => handRank(a) - handRank(b));
+const sortPayCards = cs => cs.slice().sort((a, b) => (a.value || 0) - (b.value || 0) || handRank(a) - handRank(b));
 function endTurn() {
   if (V.playsLeft > 0 && V.hand.length) return sheet('End turn?', `You still have ${V.playsLeft} play${V.playsLeft > 1 ? 's' : ''} left.`, '', [{ label: 'End turn', primary: true, fn: () => move({ type: 'end' }) }]);
   move({ type: 'end' });

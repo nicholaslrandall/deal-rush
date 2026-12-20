@@ -517,13 +517,72 @@ body { touch-action: manipulation; }                       /* no double-tap zoom
 
 /* The response and results always take precedence over the last play. */
 body:has(.prompt, #modal.open) :is(#spot,.fxword,.banner,.flycard) { display:none !important; }
-.sheet.payment { display:flex; flex-direction:column; overflow:hidden; padding-bottom:max(12px,env(safe-area-inset-bottom)); }
-.payment .payment-list { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:6px; margin:0 -6px; }
+.opts.grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.opts.grid2 .opt { padding:10px 11px; font-size:13.5px; }
+.opts.grid2 .opt:last-child { grid-column:1 / -1; }
+
+.sheet.payment { display:flex; flex-direction:column; overflow:hidden; max-width:560px; padding:16px 16px max(12px,env(safe-area-inset-bottom)); }
+.payment .pay-head { padding-bottom:10px; border-bottom:1px solid rgba(255,255,255,.12); margin-bottom:6px; }
+.payment .pay-head h2 { margin:0 0 2px; padding-right:44px; line-height:1.2; }
+.payment .pay-head .sub { margin:0; font-size:12.5px; opacity:.85; }
+.payment .payment-list { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:6px 2px 4px; margin:0 -2px; }
 .payment > :not(.payment-list) { flex-shrink:0; }
-.payment .paytotal { padding:8px 0; margin:0; border-top:1px solid #ffffff3d; }
+.payment .pgroup {
+  background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.11);
+  border-radius:12px;
+  padding:9px 11px 11px;
+  margin-bottom:10px;
+}
+.payment .pgroup h4 {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  margin:0 0 8px; font-size:12px; letter-spacing:.08em;
+}
+.payment .pgroup h4 b { color:#fff; font-variant-numeric:tabular-nums; letter-spacing:0; }
+.payment .pickgrid { --cw:clamp(72px, 18vw, 90px); gap:8px; }
+.payment .pickgrid .card { position:relative; transition:transform .1s, box-shadow .1s; }
+.payment .pickgrid .card.sel {
+  outline:3px solid var(--gold); outline-offset:2px;
+  transform:translateY(-2px);
+  box-shadow:0 6px 16px rgba(0,0,0,.45);
+}
+.payment .pickgrid .card.sel::after {
+  content:"✓"; position:absolute; right:.28em; top:.28em; z-index:6;
+  width:1.65em; height:1.65em; border-radius:50%;
+  background:var(--gold); color:#161616;
+  font:900 .78em/1.65em system-ui,sans-serif; text-align:center;
+  box-shadow:0 2px 6px rgba(0,0,0,.45);
+}
+.payment .paybar {
+  border-top:1px solid rgba(255,255,255,.16);
+  padding-top:10px; margin-top:4px;
+  display:flex; flex-direction:column; gap:8px;
+}
+.payment .paybar-top {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+.payment .paytotal {
+  padding:0; margin:0; border:0; text-align:left;
+  font-size:22px; line-height:1.1; font-variant-numeric:tabular-nums;
+}
+.payment .pay-remain {
+  padding:3px 9px; border-radius:999px;
+  font:800 11.5px/1.2 Inter,system-ui,sans-serif;
+  background:rgba(255,255,255,.12); color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+.payment .pay-remain.ok { background:rgba(74,222,128,.2); color:#4ade80; }
+.payment .pay-clear {
+  margin-left:auto; padding:4px 10px; border-radius:8px;
+  background:rgba(255,255,255,.1); color:#fff;
+  font:700 12px/1.2 Inter,system-ui,sans-serif;
+  border:1px solid rgba(255,255,255,.18);
+}
+.payment .pay-clear:hover { background:rgba(255,255,255,.2); }
+.payment .pay-clear[hidden] { display:none; }
 @media(max-height:500px) {
   .sheet.payment .clock { display:none; }
-  .payment .paytotal { font-size:16px; padding:2px; }
+  .payment .paytotal { font-size:16px; padding:0; }
   .payment h2 { font-size:16px; }
 }
 
@@ -673,7 +732,7 @@ html[data-theme]:not([data-theme="classic"]) .card {
   .band { margin:0; border-radius:0; flex:none }
   &.prop .band { padding:.15em .1em .15em 30%; min-height:23%; line-height:1.03 }
   .rents { flex:none; gap:.1em; padding-block:.18em; line-height:1.1 }
-  .rl { display:none }
+  .rl, .wildtag { display:none }
   /* Split rent tables leave less room for the drawing. Reserve the caption
      below it and frame the upper part of the subject. */
   &.wild .band { min-height:2.55em; padding-block:.1em }
@@ -697,6 +756,83 @@ html[data-theme]:not([data-theme="classic"]) .card {
   }
 }
 html[data-theme]:not([data-theme="classic"]) .card.money .cv.br { display:none }
+
+/* Generic, theme-matched Rent cards (replacing the 13 individual illustrations) */
+html[data-theme]:not([data-theme="classic"]) .card.rent .inner {
+  position:relative; justify-content:space-between; padding-bottom:0;
+  border-color:rgba(255,226,120,.46); color:#fff;
+  box-shadow:inset 0 0 0 .14em rgba(255,255,255,.08), inset 0 0 2.2em rgba(0,0,0,.38);
+}
+html[data-theme]:not([data-theme="classic"]) .card.rent .inner::before {
+  content:""; position:absolute; left:50%; top:46%; width:90%; aspect-ratio:1;
+  transform:translate(-50%,-50%); border-radius:50%; pointer-events:none;
+  border:.1em solid rgba(255,226,120,.34);
+  box-shadow:0 0 0 .32em rgba(255,255,255,.05), 0 0 0 .68em rgba(255,255,255,.03), inset 0 0 1.4em rgba(255,226,120,.14);
+}
+html[data-theme]:not([data-theme="classic"]) .card.rent .inner::after {
+  content:""; position:absolute; inset:.38em; bottom:2.8em; pointer-events:none;
+  border-radius:.32em; border:.07em solid rgba(255,255,255,.16);
+}
+html[data-theme="stars"] .card.rent .inner {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255,255,255,.75) 0 .08em, transparent .11em),
+    radial-gradient(circle at 82% 18%, rgba(160,230,255,.7) 0 .09em, transparent .12em),
+    radial-gradient(circle at 76% 64%, rgba(255,255,255,.55) 0 .07em, transparent .1em),
+    radial-gradient(circle at 14% 68%, rgba(255,230,150,.55) 0 .07em, transparent .1em),
+    radial-gradient(circle at 50% 44%, #214a84 0%, #0e2445 52%, #061022 100%);
+}
+html[data-theme="stars"] .card.rent .inner::before {
+  border-color:rgba(142,223,255,.42);
+  border-style:dashed;
+  box-shadow:0 0 0 .45em rgba(142,223,255,.08), inset 0 0 1.5em rgba(110,200,255,.16);
+}
+html[data-theme="stars"] .card.rent .inner::after { border-color:rgba(142,223,255,.28) }
+html[data-theme="realms"] .card.rent .inner {
+  background:
+    repeating-linear-gradient(45deg, rgba(255,216,120,.055) 0 .45em, transparent .45em .9em),
+    repeating-linear-gradient(-45deg, rgba(255,216,120,.055) 0 .45em, transparent .45em .9em),
+    radial-gradient(circle at 50% 44%, #2a5d4e 0%, #15332b 58%, #0b1c17 100%);
+}
+html[data-theme="realms"] .card.rent .inner::before {
+  border-color:rgba(244,204,104,.46);
+  box-shadow:0 0 0 .38em rgba(244,204,104,.09), inset 0 0 1.6em rgba(244,204,104,.16);
+}
+html[data-theme="realms"] .card.rent .inner::after { border-color:rgba(244,204,104,.34) }
+html[data-theme="magic"] .card.rent .inner {
+  background:
+    radial-gradient(circle at 22% 20%, rgba(255,235,170,.75) 0 .08em, transparent .11em),
+    radial-gradient(circle at 80% 28%, rgba(220,185,255,.75) 0 .09em, transparent .12em),
+    radial-gradient(circle at 20% 66%, rgba(220,185,255,.55) 0 .07em, transparent .1em),
+    radial-gradient(circle at 78% 66%, rgba(255,220,140,.65) 0 .08em, transparent .11em),
+    radial-gradient(circle at 50% 44%, #5a3486 0%, #2d1847 56%, #160a24 100%);
+}
+html[data-theme="magic"] .card.rent .inner::before {
+  border-color:rgba(220,185,255,.45);
+  box-shadow:0 0 0 .38em rgba(220,185,255,.09), inset 0 0 1.6em rgba(210,165,255,.18);
+}
+html[data-theme="magic"] .card.rent .inner::after { border-color:rgba(220,185,255,.3) }
+html[data-theme]:not([data-theme="classic"]) .card.rent .actlbl {
+  display:block; position:relative; z-index:1;
+  color:rgba(255,255,255,.78) !important; font-size:.5em; padding:.62em .72em 0;
+  letter-spacing:.22em;
+}
+html[data-theme]:not([data-theme="classic"]) .card.rent .circ {
+  position:relative; z-index:1;
+  width:74%; aspect-ratio:1; border-radius:50%; margin:auto; padding:0;
+  box-shadow:
+    inset 0 .14em .45em rgba(255,255,255,.32),
+    inset 0 -.2em .55em rgba(0,0,0,.38),
+    0 0 0 .18em rgba(255,255,255,.9),
+    0 0 0 .36em rgba(255,226,120,.34),
+    0 .25em .65em rgba(0,0,0,.55);
+}
+html[data-theme]:not([data-theme="classic"]) .card.rent .desc {
+  position:relative; z-index:1;
+  background:rgba(0,0,0,.34);
+  border-top:1px solid rgba(255,255,255,.16);
+  color:rgba(255,255,255,.94);
+  padding:.42em .5em .48em; font-size:.56em; line-height:1.18;
+}
 
 /* =====================================================================
    Holdings clarity under space pressure:
