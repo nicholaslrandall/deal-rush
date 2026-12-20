@@ -78,7 +78,7 @@ function unseal(str) {
   } catch { return null; }
 }
 function restoreRoom(data) {
-  const room = { code: data.code, host: data.host, settings: data.settings || { timer: 40, speed: 'normal' }, wins: data.wins || {}, games: data.games || 0,
+  const room = { code: data.code, host: data.host, settings: data.settings || { timer: 60, speed: 'normal' }, wins: data.wins || {}, games: data.games || 0,
     chat: data.chat || [], paused: data.paused || null, members: data.members.map(m => ({ ...m, ws: null })), timer: null, game: null };
   if (data.game) { room.game = Object.assign(Object.create(Game.prototype), data.game); }
   if (room.paused) room.paused.left = room.paused.left || null;
@@ -195,7 +195,7 @@ wss.on('connection', ws => {
     const card = cleanCard(m.card), nx = account?.nx, name = cleanName(account?.name);
     if(card)card.name=name;
     if (m.t === 'create') {
-      room = { code: newCode(), members: [], game: null, timer: null, settings: { timer: 40, speed: 'normal', diff: level(m.diff) || 'normal' } };
+      room = { code: newCode(), members: [], game: null, timer: null, settings: { timer: 60, speed: 'normal', diff: level(m.diff) || 'normal' } };
       me = { id: id(), token: id() + id(), uid:account.uid, name, ws, nx, card }; room.host = me.id; room.members.push(me);
       for (let i = 0; i < Math.min(4, Math.max(0, m.bots | 0)); i++) addBot(room);
       rooms.set(room.code, room); joined();

@@ -12,6 +12,10 @@ const COLORS = {
   utility: { label: 'Utility', hex: '#a8d08d', size: 2, rent: [1, 2], dark: 1 },
 };
 const ORDER = Object.keys(COLORS);
+const SHORT_COLOR = {
+  brown: 'Brown', lightblue: 'Lt Blue', pink: 'Pink', orange: 'Orange', red: 'Red',
+  yellow: 'Yellow', green: 'Green', darkblue: 'Dk Blue', rail: 'Rail', utility: 'Util'
+};
 const ACT = {
   dealbreaker: { a: '#1d4ea8', a2: '#1d4ea8', d: 'Steal a complete set from any player (incl. buildings).' },
   nope: { a: '#e03131', a2: '#c21f1f', d: 'Cancel an action played against you.' },
@@ -177,9 +181,9 @@ function cardHTML(c, cls = '', attrs = '') {
     return `<div class="card prop ${cls}" ${attrs}><div class="inner">${v}<div class="band ${k.dark ? 'dark' : ''}" style="--b:${k.hex};font-size:${fitName(cardTitle(c))}em">${esc(cardTitle(c))}</div>${deckArt(c)}${rentTable(c.colors[0])}<div class="rl">Rent</div></div></div>`;
   }
   if (c.type === 'wild') {
-    if (c.any) return `<div class="card wild ${cls}" ${attrs}><div class="inner"><div class="band rainbow" style="padding-left:.2em;text-shadow:0 1px 2px #000">Wild</div>${deckArt(c)}<div class="desc" style="margin:auto">Property wild card. Use as any color.<br><br>No cash value.</div>${c.color ? `<span class="placedtag">${COLORS[c.color].label}</span>` : ''}</div></div>`;
+    if (c.any) return `<div class="card wild ${cls}" ${attrs}><div class="inner"><div class="band rainbow" style="padding-left:.2em;text-shadow:0 1px 2px #000">${c.color ? `Wild · ${esc(SHORT_COLOR[c.color])}` : 'Wild'}</div>${deckArt(c)}<div class="desc" style="margin:auto">Property wild card. Use as any color.<br><br>No cash value.</div>${c.color ? `<span class="placedtag">${COLORS[c.color].label}</span>` : ''}</div></div>`;
     const [a, b] = c.colors, A = COLORS[a], B = COLORS[b];
-    return `<div class="card wild ${cls}" ${attrs}><div class="inner">${v}<div class="band" style="--b:linear-gradient(100deg,${A.hex} 50%,${B.hex} 50%);text-shadow:0 1px 2px rgba(0,0,0,.6)">Wild</div>${deckArt(c)}<div class="wildbody">${rentTable(a, true)}${rentTable(b, true)}</div><div class="wildtag">${c.color ? esc(COLORS[c.color].label) : 'PROPERTY WILD'}</div></div></div>`;
+    return `<div class="card wild ${cls}" ${attrs}><div class="inner">${v}<div class="band" style="--b:linear-gradient(100deg,${A.hex} 50%,${B.hex} 50%);text-shadow:0 1px 2px rgba(0,0,0,.6)">${c.color ? `Wild · ${esc(SHORT_COLOR[c.color])}` : 'Wild'}</div>${deckArt(c)}<div class="wildbody">${rentTable(a, true)}${rentTable(b, true)}</div><div class="wildtag">${c.color ? esc(COLORS[c.color].label) : 'PROPERTY WILD'}</div></div></div>`;
   }
   if (c.type === 'rent') {
     const bg = c.any ? 'class="circ rainbow"' : `class="circ" style="background:linear-gradient(135deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)"`;
@@ -201,23 +205,43 @@ function oppSet(o, color) {
     return `<div data-cid="${esc(c.id)}" class="ocard ${fresh} ${k.dark && c.type !== 'wild' ? 'dark' : ''}" style="--bg:${bg}">${c.value ? `<b>${c.value}</b>` : ''}<span>${esc(name)}</span></div>`;
   };
   const bld = (g.house ? `<div class="ocard bld">🏠 ${esc(cardTitle(g.house))} <b>${g.house.value}</b></div>` : '') + (g.hotel ? `<div class="ocard bld">🏨 ${esc(cardTitle(g.hotel))} <b>${g.hotel.value}</b></div>` : '');
-  return `<div class="oset ${full ? 'full' : ''}" style="--c:${k.hex}">${g.cards.map(card).join('')}${bld}<div class="ofoot">${full ? '★ ' : ''}${k.label} ${Math.min(g.cards.length, k.size)}/${k.size}</div></div>`;
+  return `<div class="oset ${full ? 'full' : ''}" style="--c:${k.hex}">${g.cards.map(card).join('')}${bld}<div class="ofoot">${full ? '★ ' : ''}${k.label} ${Math.min(g.cards.length, k.size)}/${k.size} · ${rentOf(o, color)}M</div></div>`;
 }
 function bump(o) { const v = sum(o.bank), was = prevBank[o.id]; prevBank[o.id] = v; return was !== undefined && was !== v ? (v > was ? 'up' : 'down') : ''; }
+const stackStep = .33;
 function stackHTML(p, color, clickable, opp) {
   const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
   const items = [...g.cards, g.house, g.hotel].filter(Boolean);
-  const step = opp ? 'var(--step, calc(var(--mw) * .45))' : 'var(--mw)*0.52', h = `calc(var(--mw)*1.45 + ${step}*${items.length - 1})`;
-  return `<div class="stack ${full ? 'full' : ''} ${opp ? 'o' : ''}" style="height:${h};--k1:${Math.max(1, items.length - 1)}">${items.map((c, i) => {
+  const step = opp ? `var(--step, calc(var(--mw) * ${stackStep}))` : 'var(--mw)*0.46', h = `calc(var(--mw)*1.45 + ${step}*${items.length - 1})`;
+  return `<div class="stack ${full ? 'full' : ''} ${opp ? 'o' : ''}" style="height:${h};--k1:${Math.max(1, items.length - 1)};--sc:${k.hex}">${items.map((c, i) => {
     const cl = clickable && c.type === 'wild' ? on(() => moveWild(c, color)) : '';
     return cardHTML(c, '', `style="top:calc(${step}*${i});z-index:${i}" ${cl}`);
-  }).join('')}<span class="badge ${full ? 'full' : ''}">${full ? '★ ' : ''}${Math.min(g.cards.length, k.size)}/${k.size}<em>${rentOf(p, color)}M</em></span></div>`;
+  }).join('')}<span class="badge ${full ? 'full' : ''}"><u class="bcol">${esc(SHORT_COLOR[color])}</u>${full ? '★ ' : ''}${Math.min(g.cards.length, k.size)}/${k.size}<em>${rentOf(p, color)}M</em></span></div>`;
 }
-// phone seats: one compact chip per set (color, count, rent) instead of tiny card stacks
-function chipSet(p, color) {
+// mid-pressure ledger column: full card names, wilds, buildings and rent without shrinking into illegible miniature cards
+function colSet(p, color, clickable) {
   const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
-  g.cards.forEach(c => { seenNext.add(c.id); CARDS.set(c.id, c); });
-  return `<span class="t-chip ${full ? 'full' : ''} ${k.dark ? 'dark' : ''}" style="--c:${k.hex}" ${g.cards[0] ? `data-cid="${esc(g.cards[0].id)}"` : ''}><i>${full ? '★' : ''}${Math.min(g.cards.length, k.size)}/${k.size}</i>${g.house ? '🏠' : ''}${g.hotel ? '🏨' : ''}<b>${rentOf(p, color)}M</b></span>`;
+  const rows = g.cards.map(c => {
+    const fresh = seen.has(c.id) || firstPaint ? '' : 'fresh'; seenNext.add(c.id); CARDS.set(c.id, c);
+    const wild = c.type === 'wild';
+    const wbg = wild ? (c.any ? 'conic-gradient(from 90deg,#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : `linear-gradient(135deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)`) : '';
+    const act = clickable && wild ? `${on(e => { e.stopPropagation(); moveWild(c, color); })} role="button" tabindex="0"` : '';
+    const nm = wild ? (c.any ? 'Wild · any' : `Wild (${c.colors.map(x => SHORT_COLOR[x]).join('/')})`) : cardTitle(c);
+    return `<div data-cid="${esc(c.id)}" class="cset-r ${fresh} ${wild ? 'wild' : ''} ${clickable && wild ? 'canmove' : ''}" ${act}>${wild ? `<i class="wsw" style="background:${wbg}"></i>` : ''}${c.value ? `<b>${c.value}</b>` : ''}<span>${esc(nm)}</span>${clickable && wild ? '<small>⇄</small>' : ''}</div>`;
+  }).join('');
+  const bld = [g.house && ['🏠', g.house, '+3M'], g.hotel && ['🏨', g.hotel, '+4M']].filter(Boolean).map(([ic, c, bonus]) => {
+    seenNext.add(c.id); CARDS.set(c.id, c);
+    return `<div data-cid="${esc(c.id)}" class="cset-r bld"><i>${ic}</i><span>${esc(cardTitle(c))}</span><small>${bonus}</small></div>`;
+  }).join('');
+  return `<div class="cset ${full ? 'full' : ''}" style="--c:${k.hex}"><div class="cset-h ${k.dark ? 'dark' : ''}"><span>${full ? '★ ' : ''}${esc(SHORT_COLOR[color])} <i>${Math.min(g.cards.length, k.size)}/${k.size}</i></span><em>${rentOf(p, color)}M</em></div><div class="cset-b">${rows}${bld}</div></div>`;
+}
+// phone / extreme-pressure seats: named color chip with wild & building markers + live rent
+function chipSet(p, color, clickable) {
+  const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
+  const wild = g.cards.find(c => c.type === 'wild');
+  [...g.cards, g.house, g.hotel].filter(Boolean).forEach(c => { seenNext.add(c.id); CARDS.set(c.id, c); });
+  const act = clickable && wild ? `${on(e => { e.stopPropagation(); moveWild(wild, color); })} role="button" tabindex="0"` : '';
+  return `<span class="t-chip ${full ? 'full' : ''} ${k.dark ? 'dark' : ''} ${clickable && wild ? 'canmove' : ''}" style="--c:${k.hex}" ${g.cards[0] ? `data-cid="${esc(g.cards[0].id)}"` : ''} ${act}><i>${full ? '★ ' : ''}${esc(SHORT_COLOR[color])} ${Math.min(g.cards.length, k.size)}/${k.size}</i>${wild ? `<u class="wpip" title="${clickable ? 'Tap to move Wild' : 'Contains a Wild'}">W${clickable ? '⇄' : ''}</u>` : ''}${g.house ? '🏠' : ''}${g.hotel ? '🏨' : ''}<b>${rentOf(p, color)}M</b></span>`;
 }
 
 // ---------- screens ----------
@@ -244,12 +268,12 @@ function fitBox(box, H, step, max, min) {
   let best = { mw: 0, r: 1 };
   for (let r = 1; r <= 3; r++) {
     const cols = Math.ceil(n / r); if (r > 1 && cols === Math.ceil(n / (r - 1))) continue;
-    let units = 0; for (let i = 0; i < n; i += cols) units += 1.45 + step * (Math.max(...ks.slice(i, i + cols)) - 1);
-    const mw = Math.min((W - gap * (cols - 1)) / cols, (H - 16 * (r - 1)) / units, max);
+    let units = 0; for (let i = 0; i < n; i += cols) units += 1.45 + step * (Math.max(...ks.slice(i, i + cols)) - 1) + .14;
+    const mw = Math.min((W - gap * (cols - 1)) / cols, (H - 14 * (r - 1)) / units, max);
     if (mw > best.mw + 2) best = { mw, r };
   }
   const mw = Math.max(min, Math.floor(best.mw));
-  box.style.setProperty('--mw', mw + 'px'); box.classList.toggle('tiny', mw < 100);
+  box.style.setProperty('--mw', mw + 'px'); box.classList.toggle('tiny', mw < 92);
   box.style.flexWrap = best.r > 1 ? 'wrap' : 'nowrap';
   return best.mw;
 }
@@ -258,24 +282,43 @@ function fitAll() {
   const small = innerWidth < 860;
   document.querySelectorAll('.t-sets.fit').forEach(b => {
     const mine = b.classList.contains('mine');
-    if (small && !mine) { // phones show set chips for opponents: shrink them if a crowded seat would spill over
+    if (small && !mine) { // phones show named set chips for opponents: tighten them if a crowded seat would spill over
       const seat = b.closest('.t-seat'), ch = seat && seat.querySelector('.t-chips'); if (!ch) return;
-      seat.classList.remove('dense', 'dense2');
+      seat.classList.remove('cols', 'chips', 'dense', 'dense2');
       const over = () => ch.getBoundingClientRect().bottom > seat.getBoundingClientRect().bottom + 1;
       if (over()) { seat.classList.add('dense'); if (over()) seat.classList.add('dense2'); }
       return;
     }
     const seat = !mine && b.closest('.t-seat');
-    if (seat) { // too little room for readable cards: show set chips instead
-      seat.classList.remove('chips', 'dense', 'dense2');
-      if ((fitBox(b, b.clientHeight - 12, .27, 112, 40) || 99) < 46) {
-        seat.classList.add('chips'); // still too tall? shrink the chips until they fit inside the seat
-        const ch = seat.querySelector('.t-chips'), over = () => ch.getBoundingClientRect().bottom > seat.getBoundingClientRect().bottom - 4;
-        if (ch && over()) { seat.classList.add('dense'); if (over()) seat.classList.add('dense2'); }
+    if (seat) { // roomy -> illustrated card stacks; space pressure -> readable ledger columns; extreme pressure -> named chips
+      seat.classList.remove('cols', 'chips', 'dense', 'dense2');
+      if ((fitBox(b, b.clientHeight - 4, stackStep, 114, 40) || 99) < 55) {
+        seat.classList.add('cols');
+        const cols = seat.querySelector('.t-cols'), overCols = () => cols && cols.getBoundingClientRect().bottom > seat.getBoundingClientRect().bottom - 2;
+        if (overCols()) {
+          seat.classList.add('dense');
+          if (overCols()) {
+            seat.classList.remove('cols', 'dense');
+            seat.classList.add('chips');
+            const ch = seat.querySelector('.t-chips'), overChips = () => ch && ch.getBoundingClientRect().bottom > seat.getBoundingClientRect().bottom - 3;
+            if (overChips()) { seat.classList.add('dense'); if (overChips()) seat.classList.add('dense2'); }
+          }
+        }
       }
       return;
     }
-    fitBox(b, b.clientHeight - 12, mine ? .31 : .27, mine ? (small ? 96 : 120) : 112, small ? 30 : 40);
+    const myWrap = b.closest('.t-mysets');
+    if (myWrap) myWrap.classList.remove('cols', 'chips', 'dense');
+    const availH = b.clientHeight - 4;
+    const mw = fitBox(b, availH, stackStep, small ? 96 : 122, 36) || 99;
+    if (myWrap && mw < (small ? 48 : 52)) {
+      if (small && availH < 82) myWrap.classList.add('chips');
+      else {
+        myWrap.classList.add('cols');
+        const cols = myWrap.querySelector('.t-cols');
+        if (cols && (small || cols.scrollHeight > cols.clientHeight + 4)) myWrap.classList.add('dense');
+      }
+    }
   });
   fitBands();
 }
@@ -363,7 +406,8 @@ function lobbyHTML() {
   return `<div class="home">${hubBtn()}<div class="logo" style="font-size:34px">DEAL<span style="font-size:40px">RUSH</span></div>
     ${stylePicker()}
     <div class="panel"><h3>Room code</h3><div class="code">${lobby.code}</div>
-      <button class="btn primary" data-pals>Invite friends</button><button class="btn" ${on(() => shareLink(url))}>Share invite link</button>
+      <button class="btn primary" ${on(() => inviteNearby(url))}>📱 Invite someone nearby</button>
+      <button class="btn" data-pals>Invite friends</button><button class="btn" ${on(() => shareLink(url))}>Share invite link</button>
       <div class="hint">${esc(url)}</div></div>
     ${settingsHTML(host)}
     <div class="panel"><h3>Players (${lobby.members.length}/5)</h3>
@@ -372,6 +416,18 @@ function lobbyHTML() {
       <button class="btn primary" ${lobby.members.length < 2 ? 'disabled' : ''} ${on(() => send({ t: 'start' }))}>Start game</button>` : `<div class="hint">Waiting for the host to start…</div>`}
     </div>
     <button class="btn" style="background:none;color:var(--muted)" ${on(leave)}>Leave room</button></div>`;
+}
+// In-person invite: a big QR their camera can scan, plus the share sheet (AirDrop on iPhone).
+function inviteNearby(url) {
+  const qr = window.DR_QR ? DR_QR.qrSVG(url) : '';
+  openModal(() => `<h2>Invite someone nearby</h2>
+    <div class="sub">Have them point their phone camera at this code, or AirDrop the link.</div>
+    <div class="qrbox">${qr}<b>${esc(lobby.code)}</b></div>
+    <div class="opts">
+      ${navigator.share ? `<button class="opt primary" ${on(async () => { try { await navigator.share({ title: 'Deal Rush', text: 'Join my Deal Rush game!', url }); } catch { } })}>📡 AirDrop / Share link</button>` : ''}
+      <button class="opt" ${on(async () => { try { await navigator.clipboard.writeText(url); toast('Link copied!'); } catch { prompt('Copy this link', url); } })}>🔗 Copy link</button>
+      <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Done</button>
+    </div>`);
 }
 async function shareLink(url) {
   try { if (navigator.share) { await navigator.share({ title: 'Deal Rush', text: 'Join my Deal Rush game!', url }); return; } } catch { return; }
@@ -393,10 +449,16 @@ function gameHTML() {
   const i = V.players.indexOf(me), opps = [...V.players.slice(i + 1), ...V.players.slice(0, i)];
   const myTurn = V.turn === myId, pd = V.pending, canPlay = myTurn && V.phase === 'play' && !pd;
   const mode = SIDE(), wide = mode !== 'none';
-  const pips = n => `<span class="t-pips">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
+  const pips = n => `<span class="t-pips ${n >= 2 ? 'hot' : ''}">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}<b>${n}/3</b></span>`;
   const plaque = (p, big) => { const v = sum(p.bank); return `<div class="t-cash ${big ? 'big' : ''} ${v ? '' : 'zero'} ${bump(p)}"><span class="lbl">${big ? 'Your bank' : 'Bank'}</span><b>${v}M</b></div>`; };
-  const bills = p => p.bank.length ? `<div class="t-bills">${p.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="bill m${c.value}">${c.value}</span>`).join('')}</div>` : '';
+  const bills = (p, max = 6) => {
+    if (!p.bank.length) return '';
+    const sorted = p.bank.slice().sort((a, b) => b.value - a.value);
+    const shown = sorted.length > max ? sorted.slice(0, max - 1) : sorted, rest = sorted.length - shown.length;
+    return `<div class="t-bills">${shown.map(c => `<span class="bill m${c.value}">${c.value}</span>`).join('')}${rest ? `<span class="bill more">+${rest}</span>` : ''}</div>`;
+  };
   const setsOf = (p, mine) => ORDER.filter(c => p.sets[c]).map(c => stackHTML(p, c, mine && canPlay, true)).join('');
+  const colsOf = (p, mine) => ORDER.filter(c => p.sets[c]).map(c => colSet(p, c, mine && canPlay)).join('');
 
   // ---- top bar ----
   let h = `<div class="t-wrap ${mode}"><div class="tb">
@@ -404,6 +466,7 @@ function gameHTML() {
     <div class="t-turn ${myTurn ? 'me' : ''}"><span class="t-tn">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}</span>${V.phase === 'play' ? `<span class="t-plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
     <div class="t-last" ${on(showLog)}>${esc(logText((V.log[V.log.length - 1] || {}).s || ''))}</div>
     <div class="t-icons">
+      <button class="t-ic" aria-label="All holdings" title="All players' cards & banks (H)" ${on(showTable)}>👁</button>
       <button class="t-tog ${panelOn ? 'on' : ''}" role="switch" aria-checked="${panelOn}" aria-label="Chat and turn log" title="Chat & turn log: ${panelOn ? 'on' : 'off'} (C)" ${on(() => setPanel(!panelOn))}><span class="tl">💬</span><span class="sw"><i></i></span>${panelOn ? '' : `<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em>`}</button>
       ${V.winner || LEARN ? '' : `<button class="t-ic hide-s" aria-label="Pause" title="Pause (P)" ${on(() => send({ t: lobby.paused ? 'resume' : 'pause' }))}>${lobby.paused ? '▶' : '⏸'}</button>`}
       <button class="t-ic hide-s" aria-label="Sound" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
@@ -412,13 +475,15 @@ function gameHTML() {
   </header>`;
 
   // ---- opponents' seats ----
-  h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.needs === o.id ? 'needs' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
+  h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.needs === o.id ? 'needs' : ''} ${o.complete.length >= 2 ? 'threat' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="t-head">
         <div class="t-av">${face(o.id, o.bot ? '🤖' : esc(o.name[0].toUpperCase()))}</div>
-        <div class="t-who"><b><span class="t-nm">${esc(o.name)}</span> ${lvTag(o.id)}${diffTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount}<span class="t-ih">&nbsp;in hand</span><span class="t-ih2">&nbsp;cards</span><span class="t-pips2 ${o.complete.length ? 'on' : ''}">★${o.complete.length}/3</span></span></div>
-        ${bills(o)}${plaque(o)}
+        <div class="t-who"><b><span class="t-nm">${esc(o.name)}</span> ${lvTag(o.id)}${diffTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount}<span class="t-ih">&nbsp;in hand</span><span class="t-ih2">&nbsp;cards</span><span class="t-pips2 ${o.complete.length ? 'on' : ''} ${o.complete.length >= 2 ? 'hot' : ''}">★${o.complete.length}/3</span></span></div>
+        <div class="t-bankbox">${bills(o, smallBills())}${plaque(o)}</div>
       </div>
+      ${bills(o, 4).replace('class="t-bills"', 'class="t-bills mob-bills"')}
       <div class="t-sets fit" data-sets>${setsOf(o) || '<div class="t-empty">No properties yet</div>'}</div>
+      <div class="t-cols">${colsOf(o) || '<div class="t-empty">No properties yet</div>'}</div>
       <div class="t-chips">${ORDER.filter(c => o.sets[c]).map(c => chipSet(o, c)).join('') || '<span class="t-empty">No properties yet</span>'}</div>
     </div>`).join('')}</section>`;
 
@@ -445,10 +510,12 @@ function gameHTML() {
 
   // ---- my side of the table ----
   h += `<section class="t-mine" data-pid="${myId}">
-    <div class="t-mybank" data-mine-bank ${on(() => showCards('Your bank', me.bank))}>${plaque(me, true)}${bills(me)}</div>
+    <div class="t-mybank" data-mine-bank ${on(() => showCards('Your bank', me.bank))}>${plaque(me, true)}${bills(me, innerWidth < 860 ? 5 : 8)}</div>
     <div class="t-mysets">
-      <div class="t-label">${lobby && lobby.members.find(x => x.id === myId && x.card) ? `<span class="nx-mini">${face(myId, '')}</span>` : ''}Your properties ${pips(me.complete.length)} <span>${me.complete.length}/3 sets</span></div>
+      <div class="t-label">${lobby && lobby.members.find(x => x.id === myId && x.card) ? `<span class="nx-mini">${face(myId, '')}</span>` : ''}<span class="t-mytitle">Your properties</span> ${pips(me.complete.length)}</div>
       <div class="t-sets fit mine" data-mine-sets>${setsOf(me, true) || '<div class="t-empty">Play property cards to build sets</div>'}</div>
+      <div class="t-cols mine">${colsOf(me, true) || '<div class="t-empty">Play property cards to build sets</div>'}</div>
+      <div class="t-chips mine">${ORDER.filter(c => me.sets[c]).map(c => chipSet(me, c, canPlay)).join('') || '<span class="t-empty">Play property cards to build sets</span>'}</div>
     </div>
   </section>`;
 
@@ -567,11 +634,21 @@ function showCards(title, cards) {
   openModal(() => `<h2>${esc(title)}</h2><div class="pickgrid" style="margin-top:12px">${cards.map(c => cardHTML(c)).join('') || '<div class="hint">Nothing here.</div>'}</div>
     <div class="opts" style="margin-top:14px"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`);
 }
+function smallBills() { return innerWidth < 860 ? 4 : (V && V.players.length >= 5 ? 4 : 6); }
 function showPlayer(o) {
-  openModal(() => `<h2>${o.bot ? '🤖 ' : ''}${esc(o.name)}</h2><div class="sub">${o.handCount} cards in hand · ${o.complete.length}/3 full sets</div>
-    <div class="pgroup"><h4>Properties</h4><div class="sets" style="--mw:70px">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false)).join('') || '<div class="hint">None yet</div>'}</div></div>
-    <div class="pgroup"><h4>Bank · ${sum(o.bank)}M</h4><div class="pickgrid" style="--cw:56px">${o.bank.map(c => cardHTML(c)).join('') || '<div class="hint">Empty</div>'}</div></div>
+  openModal(() => `<h2>${o.bot ? '🤖 ' : ''}${esc(o.name)}</h2><div class="sub">${o.handCount} cards in hand · ${o.complete.length}/3 full sets · ${sum(o.bank)}M bank</div>
+    ${whoPanel(o.id, o.complete.length >= 2 ? '⚠️ 1 set from winning' : `${o.complete.length}/3 sets`).replace(/<button class="who-more"[\s\S]*?<\/button>/, '')}
+    <div class="pgroup"><h4>Full cards</h4><div class="sets" style="--mw:74px">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false)).join('') || '<div class="hint">None yet</div>'}</div></div>
+    <div class="pgroup"><h4>Bank · ${sum(o.bank)}M</h4><div class="pickgrid" style="--cw:58px">${o.bank.map(c => cardHTML(c)).join('') || '<div class="hint">Empty</div>'}</div></div>
     <div class="opts"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`);
+}
+function showTable() {
+  if (!V) return;
+  const me = V.players.find(p => p.id === myId), i = V.players.indexOf(me);
+  const ordered = [...V.players.slice(i + 1), ...V.players.slice(0, i), me].filter(Boolean);
+  openModal(() => `<h2>Table holdings</h2><div class="sub">Every player's sets, properties, buildings &amp; bank bills</div>
+    <div class="table-overview">${ordered.map(p => whoPanel(p.id, p.id === myId ? 'You' : p.complete.length >= 2 ? '⚠️ 2/3 sets' : V.turn === p.id ? 'Active turn' : `${p.complete.length}/3 sets`)).join('')}</div>
+    <div class="opts" style="margin-top:10px"><button class="opt primary" style="justify-content:center" ${on(closeModal)}>Back to table</button></div>`);
 }
 function showLog() { openModal(() => `<h2>Turn log</h2><div class="tlog full">${logHTML(V.log, false)}</div><div class="opts" style="margin-top:12px"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`); }
 function showRules() {
@@ -867,7 +944,7 @@ function logHTML(entries, compact) {
   return out || '<div class="le">Nothing yet.</div>';
 }
 function settingsHTML(host) {
-  const st = { timer: 40, speed: 'normal', diff: 'normal', ...(lobby.settings || {}) };
+  const st = { timer: 60, speed: 'normal', diff: 'normal', ...(lobby.settings || {}) };
   const row = (label, key, opts) => `<div class="setrow"><span>${label}</span><div class="seg">${opts.map(([v, t]) => `<button class="${st[key] === v ? 'on' : ''}" ${host ? on(() => send({ t: 'settings', [key]: v })) : 'disabled'}>${t}</button>`).join('')}</div></div>`;
   return `<div class="panel"><h3>Game settings${host ? '' : ' (host)'}</h3>
     ${row('Turn timer', 'timer', [[0, 'Off'], [30, '30s'], [40, '40s'], [60, '60s'], [90, '90s']])}
@@ -883,6 +960,7 @@ function showMenu() {
     <div class="opts" style="margin-top:12px">
       ${V && !V.winner ? (lobby.paused ? `<button class="opt primary" ${on(() => { closeModal(); send({ t: 'resume' }); })}>▶ Resume game</button>` : `<button class="opt primary" ${on(() => { closeModal(); send({ t: 'pause' }); })}>⏸ Pause game</button>`) : ''}
       ${host && V && !V.winner ? lobby.members.filter(m => !m.bot && m.id !== myId).map(m => `<button class="opt" ${on(() => { closeModal(); confirmSheet(`Let a bot play for ${m.name}?`, `${m.online ? 'They are still connected. ' : 'They look disconnected. '}They can take back control any time.`, 'Hand to bot', () => send({ t: 'autoplay', id: m.id })); })}>🤖 Let a bot play for ${esc(m.name)}${m.online ? '' : ' <em class="off">offline</em>'}</button>`).join('') : ''}
+      <button class="opt" ${on(() => { closeModal(); showTable(); })}>👁 All players' holdings</button>
       <button class="opt" ${on(() => { closeModal(); showLog(); })}>📜 Turn log</button>
       <button class="opt" ${on(() => { closeModal(); showRules(); })}>❓ How to play</button>
       ${stylePicker()}
@@ -892,7 +970,7 @@ function showMenu() {
       ${host ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Restart the game?', 'Everyone gets a fresh deal. The current game is lost.', 'Restart game', () => send({ t: 'rematch' })); })}>🔄 Restart game</button>
       <button class="opt" ${on(() => { closeModal(); confirmSheet('Back to lobby?', 'Ends this game so you can change players or bots.', 'Back to lobby', () => send({ t: 'lobby' })); })}>🏠 Back to lobby</button>` : ''}
       ${host && lobby.games ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Reset the scoreboard?', 'Win counts go back to zero.', 'Reset scores', () => send({ t: 'resetScores' })); })}>🧹 Reset scoreboard</button>` : ''}
-      ${innerWidth >= 860 ? `<div class="keys"><b>Shortcuts</b> <kbd>P</kbd> pause · <kbd>E</kbd> end turn · <kbd>S</kbd> sort · <kbd>C</kbd> chat · <kbd>M</kbd> mute · <kbd>Esc</kbd> close</div>` : ''}
+      ${innerWidth >= 860 ? `<div class="keys"><b>Shortcuts</b> <kbd>H</kbd> holdings · <kbd>P</kbd> pause · <kbd>E</kbd> end turn · <kbd>S</kbd> sort · <kbd>C</kbd> chat · <kbd>M</kbd> mute · <kbd>Esc</kbd> close</div>` : ''}
       ${soloWithBots()
         ? `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('End this game?', 'Ends this bot game without changing XP or recording a loss.', 'End game', leave); })}>⏹ End game</button>`
         : `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('Leave the game?', V && !V.winner ? 'A bot takes your seat. Leaving counts as a forfeit with no XP when this match finishes.' : 'You\'ll leave this room.', 'Leave', leave); })}>🚪 Leave game</button>`}
@@ -949,7 +1027,7 @@ function drawerHTML() {
 }
 function clockHTML(extra = '') {
   if (!V.deadline || V.winner) return '';
-  const mine = V.needs === myId, left = secsLeft(), total = ((lobby.settings && lobby.settings.timer) || 40) * 1000, ms = V.deadline - (Date.now() + clockOff);
+  const mine = V.needs === myId, left = secsLeft(), total = ((lobby.settings && lobby.settings.timer) || 60) * 1000, ms = V.deadline - (Date.now() + clockOff);
   const off = 100 - Math.max(0, Math.min(100, ms / total * 100));
   return `<div class="ring ${extra} ${mine ? 'mine' : ''} ${left <= 10 ? 'low' : ''} ${left <= 5 ? 'crit' : ''}"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle class="arc" data-arc cx="50" cy="50" r="44" pathLength="100" style="stroke-dashoffset:${off}"/></svg>
     <b data-clock>${left}</b><small>${mine ? 'YOUR MOVE' : esc(nameOf(V.needs))}</small></div>`;
@@ -959,7 +1037,7 @@ setInterval(() => {
   if (document.hidden) return;
   if (!V || !V.deadline || V.winner) { document.body.classList.remove('urgent'); return; }
   if (clockState.dl !== V.deadline) clockState = { dl: V.deadline, last: null, up: false };
-  const total = ((lobby.settings && lobby.settings.timer) || 40) * 1000, ms = V.deadline - (Date.now() + clockOff), left = Math.max(0, Math.ceil(ms / 1000)), mine = V.needs === myId;
+  const total = ((lobby.settings && lobby.settings.timer) || 60) * 1000, ms = V.deadline - (Date.now() + clockOff), left = Math.max(0, Math.ceil(ms / 1000)), mine = V.needs === myId;
   document.querySelectorAll('.ring').forEach(ring => {
     if (left !== clockState.last) ring.querySelector('[data-clock]').textContent = left;
     ring.querySelector('[data-arc]').style.strokeDashoffset = 100 - Math.max(0, Math.min(100, ms / total * 100));
@@ -981,9 +1059,10 @@ function countdown(n) {
 
 // ---------- effects layer ----------
 function pidEl(id, what) {
-  if (id === myId) return document.querySelector(what === 'bank' ? '[data-mine-bank]' : '[data-mine-sets]') || document.querySelector('.t-hand');
+  const vis = (...els) => els.find(e => e && e.offsetWidth);
+  if (id === myId) return (what === 'bank' ? vis(document.querySelector('[data-mine-bank]')) : vis(document.querySelector('[data-mine-sets]'), document.querySelector('.t-cols.mine'), document.querySelector('.t-chips.mine'))) || document.querySelector('.t-hand');
   const seat = document.querySelector(`.t-seat[data-pid="${id}"]`); if (!seat) return null;
-  return (what === 'bank' ? seat.querySelector('.t-cash') : seat.querySelector('[data-sets]')) || seat;
+  return (what === 'bank' ? vis(seat.querySelector('.t-cash')) : vis(seat.querySelector('[data-sets]'), seat.querySelector('.t-cols'), seat.querySelector('.t-chips'))) || seat;
 }
 function center(el) { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 60)]; }
 let wordFree = 0;
@@ -1120,6 +1199,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'e' && V.turn === myId && V.phase === 'play' && !V.pending && !lobby.paused) endTurn();
   else if (k === 's') { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); }
   else if (k === 'm') { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); toast(SFX.muted ? 'Sound off' : 'Sound on'); }
+  else if (k === 'h') { $('#modal').classList.contains('open') ? closeModal() : showTable(); }
   else if (k === 'c') { e.preventDefault(); setPanel(!panelOn, 'chat'); }
 });
 

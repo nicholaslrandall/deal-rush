@@ -697,3 +697,145 @@ html[data-theme]:not([data-theme="classic"]) .card {
   }
 }
 html[data-theme]:not([data-theme="classic"]) .card.money .cv.br { display:none }
+
+/* =====================================================================
+   Holdings clarity under space pressure:
+   - Reclaim middle-row vertical air so sets render bigger & uncovered
+   - Always show bank bill denominations (even on phones & 4-opponent tables)
+   - Highlight 2/3 match-point threats
+   - Adaptive 3-tier sets: full cards -> named ledger columns -> named chips
+   ===================================================================== */
+.t-sets .stack.o,
+.t-sets.mine .stack.o { --step: calc(var(--mw) * .33) !important; }
+
+@media (min-width: 860px) {
+  .tb { grid-template-rows: auto minmax(0, 1.34fr) auto minmax(0, 1.24fr) auto; }
+  .t-mid { padding: 2px 16px; gap: 20px; container-type: normal; }
+  .t-piles { --cw: clamp(56px, 9.6vh, 86px); gap: 16px; }
+  .tb .ring.t-clock { width: clamp(64px, 10vh, 90px); height: clamp(64px, 10vh, 90px); margin-bottom: 8px; }
+  .tb .ring.t-clock b { font-size: clamp(22px, 3.4vh, 34px); }
+  .t-seat .t-sets, .t-mysets .t-sets { margin-top: 6px; padding-bottom: 10px; }
+}
+
+/* Match-point 2/3 set counter & seat warning */
+.t-pips { display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px; border-radius: 999px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .12); }
+.t-pips b { font: 800 11px/1 Inter, system-ui; color: #dbece4; margin-left: 3px; font-variant-numeric: tabular-nums; }
+.t-pips.hot { background: linear-gradient(180deg, #8b1a1a, #5c0e0e); border-color: #ff9c66; box-shadow: 0 0 12px rgba(255, 90, 60, .45); }
+.t-pips.hot b { color: #ffe7a8; }
+.t-seat.threat:not(.turn) { border-color: rgba(255, 150, 90, .58); }
+.t-pips2.hot { background: #8b1a1a; color: #ffe7a8 !important; padding: 1px 4px; border-radius: 5px; border: 1px solid #ff9c66; }
+
+/* Bank + bill denominations always visible */
+.mob-bills { display: none !important; }
+.t-bankbox { display: flex; align-items: center; gap: 7px; margin-left: auto; flex: none; min-width: 0; }
+.t-bankbox .t-bills { display: flex !important; flex-wrap: wrap; justify-content: flex-end; gap: 3px; margin: 0; max-width: 112px; max-height: 44px; overflow: hidden; }
+.t-bankbox .t-bills .bill { font: 900 11px/1 Inter, system-ui !important; padding: 3px 5px !important; border-radius: 5px; }
+.t-bills .bill.more { background: rgba(255, 255, 255, .2); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+.t-mybank .t-bills { display: flex !important; gap: 3px; flex-wrap: wrap; }
+@media (max-width: 859px) {
+  .tb { grid-template-rows: auto max-content auto minmax(106px, 1fr) auto; }
+  .t-seats { grid-auto-rows: max-content; }
+  .t-seat { overflow: visible; }
+  .t-seat .t-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .t-bankbox .t-bills { display: none !important; }
+  .mob-bills { display: flex !important; align-items: center; gap: 2px; margin: 2px 0 0; max-height: 16px; overflow: hidden; }
+  .mob-bills .bill { font: 900 9px/1 Inter, system-ui !important; padding: 1.5px 3.5px !important; border-radius: 3.5px; }
+  .t-wrap.dock .t-piles { --cw: 48px; }
+  .t-wrap.dock .tb .ring.t-clock { width: 52px; height: 52px; margin-bottom: 8px; }
+  .t-wrap.dock .tb .ring.t-clock b { font-size: 19px; }
+  .t-wrap.dock .t-held.rows2 { --cw: 80px; padding-top: 10px; }
+  .t-wrap.dock .t-held.rows2 .t-row + .t-row { margin-top: calc(var(--cw) * -1.45 + 52px); }
+  .t-mybank { min-width: 0; }
+  .t-mybank .t-bills { flex-wrap: nowrap; overflow: hidden; }
+  .t-mybank .t-bills .bill { font-size: 10px !important; padding: 2px 4px !important; }
+  .t-mysets .t-label { justify-content: flex-end; min-width: 0; white-space: nowrap; }
+  .t-mysets .t-cols.mine { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; margin-top: 6px; padding-bottom: 4px; }
+  .t-mysets .t-cols.mine::-webkit-scrollbar { display: none; }
+  .t-mysets .t-cols.mine .cset { flex: 0 0 auto; min-width: 104px; max-width: 126px; }
+  .t-seat.dense .t-chip { font-size: 9.5px; padding: 1.5px 2px 1.5px 4px; gap: 2px; }
+  .t-seat.dense .t-chip b { font-size: 9.5px; padding: 1px 3px 0; }
+  .t-seat.dense2 .t-chip { font-size: 9px; padding: 1px 1.5px 1px 3.5px; gap: 1.5px; border-radius: 5px; }
+  .t-seat.dense2 .t-chip b { font-size: 9px; padding: 1px 2.5px 0; }
+  .t-seat.dense2 .t-chip .wpip { font-size: 8px; line-height: 11px; padding: 0 2.5px; }
+}
+@media (max-width: 430px) {
+  .t-mytitle { display: none; }
+}
+
+/* Stack footer badge: includes short color name when roomy */
+.stack .badge { gap: 4px; border: 1px solid rgba(255, 255, 255, .22); }
+.stack .badge .bcol { text-decoration: none; font-weight: 900; letter-spacing: .01em; padding-right: 1px; }
+.tiny .stack .badge .bcol { display: none; }
+
+/* Tier 2: Compact Ledger Set Columns (.t-cols / .cset) */
+.t-cols { display: none; flex: 1 1 0; min-height: 0; align-items: flex-start; align-content: flex-start; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.t-seat.cols .t-sets { display: none; }
+.t-seat.cols .t-cols { display: flex; }
+.t-mysets.cols .t-sets, .t-mysets.chips .t-sets, .t-mysets .t-chips.mine { display: none; }
+.t-mysets.cols .t-cols { display: flex; justify-content: safe center; overflow-y: auto; padding-bottom: 4px; }
+.t-mysets.chips .t-chips.mine { display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 5px; margin-top: 6px; grid-column: 1 / -1; grid-row: 2; }
+.t-chip.canmove { cursor: pointer; }
+
+.cset {
+  display: flex; flex-direction: column; min-width: 98px; flex: 0 1 132px;
+  border-radius: 10px; overflow: hidden; background: rgba(6, 14, 22, .78);
+  border: 1.5px solid rgba(255, 255, 255, .2); box-shadow: 0 3px 10px rgba(0, 0, 0, .3);
+}
+.cset.full { border-color: #ffcf3f; box-shadow: 0 0 0 1px #ffcf3f, 0 0 14px rgba(255, 207, 63, .38); }
+.cset-h {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  padding: 3px 5px 3px 7px; background: var(--c); color: #fff;
+  font: 900 11.5px/1.1 system-ui, sans-serif; text-shadow: 0 1px 2px rgba(0, 0, 0, .65);
+  border-bottom: 1px solid rgba(255, 255, 255, .22);
+}
+.cset-h.dark { color: #161616; text-shadow: none; }
+.cset-h i { font-style: normal; opacity: .92; font-variant-numeric: tabular-nums; }
+.cset-h em {
+  font-style: normal; font: 900 11px/1 'Archivo Black', system-ui, sans-serif;
+  padding: 2px 5px; border-radius: 999px; background: rgba(0, 0, 0, .68); color: #ffe27a; text-shadow: none;
+}
+.cset.full .cset-h em { background: #ffe27a; color: #1c1200; }
+.cset-b { display: flex; flex-direction: column; gap: 2px; padding: 3px 4px 4px; }
+.cset-r {
+  display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px; border-radius: 5px;
+  background: rgba(255, 255, 255, .07); font: 700 11px/1.15 system-ui, sans-serif; color: #f3f7f5;
+}
+.cset-r span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.cset-r b {
+  flex: none; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 999px;
+  background: #f5efe0; color: #1a1a1a; font: 900 9.5px/15px Inter, system-ui; text-align: center;
+}
+.cset-r .wsw { flex: none; width: 10px; height: 10px; border-radius: 3px; box-shadow: 0 0 0 1px #fff; }
+.cset-r.canmove { cursor: pointer; border: 1px dashed rgba(255, 226, 122, .65); }
+.cset-r.canmove small { color: #ffe27a; font-weight: 900; }
+.cset-r.bld { background: rgba(255, 226, 122, .15); color: #ffe9ad; }
+.cset-r.bld i { font-style: normal; font-size: 11px; }
+.cset-r.bld small { font: 900 10px/1 system-ui; color: #4ade80; }
+
+/* Dense ledger columns (when 4 opponents or 6+ sets pack a seat) */
+.t-seat.cols.dense .t-cols, .t-mysets.cols.dense .t-cols { gap: 4px; margin-top: 5px; }
+.t-seat.cols.dense .cset, .t-mysets.cols.dense .cset { min-width: 84px; flex-basis: 110px; border-radius: 8px; }
+.t-seat.cols.dense .cset-h, .t-mysets.cols.dense .cset-h { font-size: 10.5px; padding: 2px 4px 2px 5px; }
+.t-seat.cols.dense .cset-b, .t-mysets.cols.dense .cset-b { padding: 2px 3px 3px; gap: 1.5px; }
+.t-seat.cols.dense .cset-r, .t-mysets.cols.dense .cset-r { font-size: 10px; padding: 1px 3px; }
+.t-seat.cols.dense .cset-r b, .t-mysets.cols.dense .cset-r b { min-width: 13px; height: 13px; line-height: 13px; font-size: 8.5px; }
+
+/* Tier 3: Named Smart Chips (.t-chip) */
+.t-chip {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .72), 0 2px 4px rgba(0, 0, 0, .4);
+  letter-spacing: -.01em;
+}
+.t-chip .wpip {
+  text-decoration: none; font: 900 9px/13px system-ui; padding: 0 3.5px; border-radius: 4px;
+  background: conic-gradient(from 90deg, #e03131, #f5cf1b, #21a35a, #1d4ea8, #d6409a, #e03131);
+  color: #fff; text-shadow: 0 1px 2px #000; box-shadow: 0 0 0 1px #fff;
+}
+
+/* In-person invite QR */
+.qrbox { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 6px auto 16px; padding: 14px; width: min(78vw, 300px); border-radius: 22px; background: #fff; box-shadow: 0 10px 30px #0006; }
+.qrbox svg { width: 100%; height: auto; display: block; }
+.qrbox b { font: 900 30px/1 'Archivo Black', system-ui; letter-spacing: .2em; color: #111; }
+
+/* Table Holdings overview modal */
+.table-overview { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.table-overview .who { margin: 0; }
