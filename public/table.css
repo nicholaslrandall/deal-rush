@@ -840,72 +840,65 @@ html[data-theme]:not([data-theme="classic"]) .card.money .cv.br { display:none }
 .table-overview { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
 .table-overview .who { margin: 0; }
 
-/* ---------- property board: one fixed grid of all ten color groups per player ----------
-   Same order for everyone, one slot per card a set needs. Owned groups are solid blocks
-   of their color; groups a player has none of fade back to a faint outline.
-   Detail grows with space: compact (count, slots, rent) -> .mid (+ color name,
-   buildings, wild tag) -> .rich (+ each card's name in its slot). */
-.t-board { flex: 1 1 0; min-height: 0; width: 100%; margin-top: 8px; overflow: hidden; }
-.t-seats.n4 .t-board { flex: none; height: calc(100% - 50px); }
+/* ---------- property board: each player's owned color groups as small tiles ----------
+   A tile per group they own (none for groups they don't), one slot per card the set
+   needs, filled slots white, wilds in their colors. Detail grows with space:
+   compact (count, slots, rent) -> .mid (+ color name, buildings) -> .rich (+ card names). */
+.t-board { flex: 1 1 0; min-height: 0; width: 100%; margin-top: 6px; overflow: hidden; }
 .t-seat .t-sets, .t-seat .t-cols, .t-seat .t-chips { display: none !important; }
-.pb-g { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
-.t-board.c10 .pb-g { grid-template-columns: repeat(10, minmax(0, 1fr)); }
-.pb-t { position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 3px 3px 4px; border-radius: 7px;
-  border: 1.5px dashed color-mix(in srgb, var(--c) 60%, #fff 25%); background: rgba(0, 0, 0, .22); opacity: .3; color: #fff; }
-.pb-t.own { opacity: 1; border: 2px solid rgba(255, 255, 255, .85); background: var(--c); box-shadow: 0 3px 8px rgba(0, 0, 0, .5); }
-.pb-t.own.dark { color: #141414; }
-.pb-t[style*="#2b2b2b"].own { border-color: #b9b9b9; }
-.pb-t.full { border-color: #ffcf3f; box-shadow: 0 0 0 2px #ffcf3f, 0 0 16px rgba(255, 207, 63, .75); }
+.pb-none { padding: 6px 2px; font: 600 12px Inter, system-ui; color: rgba(255, 255, 255, .45); }
+.pb-g { display: flex; flex-wrap: wrap; gap: 5px; align-content: flex-start; }
+.pb-t { position: relative; display: flex; flex-direction: column; gap: 3px; width: 54px; padding: 3px 4px 4px; border-radius: 7px;
+  border: 2px solid rgba(255, 255, 255, .85); background: var(--c); color: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
+.pb-t.dark { color: #141414; }
+.pb-t[style*="#2b2b2b"] { border-color: #b9b9b9; }
+.pb-t.full { border-color: #ffcf3f; box-shadow: 0 0 0 2px #ffcf3f, 0 0 12px rgba(255, 207, 63, .7); }
 .pb-t.canmove { cursor: pointer; }
 .pb-t.canmove:hover { transform: translateY(-1px); }
 .pb-t.fresh { animation: pbpop .9s ease; }
 @keyframes pbpop { 30% { transform: scale(1.18); box-shadow: 0 0 0 3px #fff, 0 0 22px var(--c); } }
-.pb-h { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; font: 900 13px/1 Inter; }
-.pb-t.own:not(.dark) .pb-h { text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
-.pb-t:not(.own) .pb-h b { display: none; }
-.pb-t:not(.own) .pb-h .pb-n { display: block; }
-.pb-n { display: none; max-width: 100%; overflow: hidden; text-overflow: clip; white-space: nowrap; font-size: 9.5px; letter-spacing: .02em; text-transform: uppercase; opacity: .9; }
+.pb-h { display: flex; align-items: baseline; justify-content: center; gap: 4px; min-width: 0; font: 900 12.5px/1 Inter, system-ui; }
+.pb-t:not(.dark) .pb-h { text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
+.pb-n { display: none; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 9.5px; letter-spacing: .02em; text-transform: uppercase; opacity: .9; }
 .pb-h b { white-space: nowrap; }
 .pb-h sup { font-size: 8px; }
 .pb-s { display: flex; gap: 2px; }
-.pb-s i { flex: 1; height: 7px; min-width: 0; border-radius: 2px; }
-.pb-e { background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
-.pb-t:not(.own) .pb-e { background: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+.pb-s i { flex: 1; height: 6px; min-width: 0; border-radius: 2px; }
+.pb-e { background: rgba(0, 0, 0, .3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
 .pb-c { background: #fff; box-shadow: 0 1px 1px rgba(0, 0, 0, .35); }
 .pb-c.w { background: var(--w); box-shadow: 0 0 0 1.5px #fff; }
 .pb-c span { display: none; }
-.pb-f { display: flex; align-items: center; justify-content: center; gap: 3px; font: 900 10px/1 Inter; }
+.pb-f { display: flex; align-items: center; justify-content: center; gap: 3px; font: 900 10px/1 Inter, system-ui; }
 .pb-f u { display: none; text-decoration: none; }
-.pb-f em { font-style: normal; padding: 2px 4px 1px; border-radius: 4px; background: rgba(0, 0, 0, .55); color: #ffe27a; font-family: 'Archivo Black', Inter; letter-spacing: -.01em; }
+.pb-f em { font-style: normal; padding: 2px 4px 1px; border-radius: 4px; background: rgba(0, 0, 0, .55); color: #ffe27a; font-family: 'Archivo Black', Inter, system-ui; }
 .pb-f .pb-w { padding: 1px 3px; border-radius: 3px; background: #fff; color: #111; font-size: 9.5px !important; }
-/* mid */
-.t-board.mid .pb-t, .t-board.rich .pb-t { padding: 4px; gap: 4px; }
-.t-board.mid .pb-n, .t-board.rich .pb-n { display: block; }
-.t-board.mid .pb-h b, .t-board.rich .pb-h b { font-size: 14px; }
-.t-board.mid .pb-s i { height: 9px; }
-.t-board.mid .pb-f, .t-board.rich .pb-f { font-size: 11px; }
+/* mid: color name and buildings */
+.t-board.mid .pb-t { width: 64px; }
+.t-board.mid .pb-h b { font-size: 13.5px; }
+.t-board.mid .pb-s i { height: 8px; }
+.t-board.rich .pb-h { justify-content: space-between; }
+.t-board.rich .pb-n { display: block; }
 .t-board.mid .pb-f u, .t-board.rich .pb-f u { display: inline; font-size: 11px; }
 /* rich: every slot shows the card's name */
-.t-board.rich .pb-h { flex-direction: row; justify-content: space-between; align-items: baseline; }
+.t-board.rich .pb-t { width: 104px; padding: 4px; gap: 4px; }
 .t-board.rich .pb-s { flex-direction: column; gap: 2px; }
-.t-board.rich .pb-s i { flex: none; height: 17px; display: flex; align-items: center; padding: 0 4px; }
-.t-board.rich .pb-c span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 10.5px/1 Inter; color: #111; }
+.t-board.rich .pb-s i { flex: none; height: 16px; display: flex; align-items: center; padding: 0 4px; }
+.t-board.rich .pb-c span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 10.5px/1 Inter, system-ui; color: #111; }
 .t-board.rich .pb-c.w span { color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
-/* strip: last resort on very short seats, just counts and slots */
-.t-board.strip .pb-f { display: none; }
-.t-board.strip .pb-t { padding: 2px 3px 3px; gap: 2px; }
-.t-board.strip .pb-h { font-size: 11.5px; }
-.t-board.strip .pb-s i { height: 5px; }
-/* crowded tables on laptops: the opponents' row gets more of the screen, seat headers get slimmer */
+/* strip: short seats get one-line tiles: count, slots, rent */
+.t-board.strip .pb-t { width: auto; flex-direction: row; align-items: center; gap: 5px; padding: 3px 5px; }
+.t-board.strip .pb-s { width: 30px; }
+.t-board.strip .pb-s i { height: 6px; }
+.t-board.strip .pb-f u { display: none; }
+/* 2x2 opponent grid on laptops: slim seat headers, board fills the rest of the seat */
 @media (min-width: 860px) {
-  .tb:has(.t-seats.n4) { grid-template-rows: auto minmax(0, 1.75fr) minmax(0, .7fr) minmax(0, 1fr) auto; }
-  .tb:has(.t-seats.n3) { grid-template-rows: auto minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, 1fr) auto; }
+  .tb:has(.t-seats.n4) { grid-template-rows: auto minmax(0, 1.45fr) minmax(0, .85fr) minmax(0, 1fr) auto; }
+  .t-seats.n4 .t-board { flex: none; width: 100%; height: calc(100% - 44px); margin-top: 6px; }
   .t-seats.n4 .t-seat { padding: 6px 10px; }
   .t-seats.n4 .t-av { width: 32px; height: 32px; font-size: 15px; }
   .t-seats.n4 .t-who b { font-size: 15px; }
   .t-seats.n4 .t-cash { padding: 3px 10px 4px; }
   .t-seats.n4 .t-cash b { font-size: 22px; }
-  .t-seats.n4 .t-board { margin-top: 6px; height: calc(100% - 46px); }
 }
 /* my side: the board is the compact fallback for my sets on phones */
 .t-mysets.chips .t-chips.mine { display: block; }
@@ -913,15 +906,12 @@ html[data-theme]:not([data-theme="classic"]) .card.money .cv.br { display:none }
 /* holdings sheet */
 .t-board.modal { margin: 8px 0 10px; overflow: visible; }
 @media (max-width: 859px) {
-  .t-board { margin-top: 5px; flex: none; overflow: visible; }
-  .pb-g { gap: 3px; }
-  .pb-t { padding: 2px 2px 3px; border-radius: 6px; gap: 2px; }
-  .pb-h { font-size: 12px; }
-  .pb-s i { height: 6px; }
-  /* empty groups: just a dashed outline in their color, no cramped label */
-  .pb-t:not(.own) .pb-h .pb-n { display: none; }
-  .pb-t:not(.own) { min-height: 26px; }
-  .t-board.mine .pb-g { gap: 2px; }
+  .t-board { margin-top: 4px; flex: none; overflow: visible; }
+  .pb-g { gap: 4px; }
+  .pb-t { width: 46px; padding: 2px 3px 3px; border-radius: 6px; gap: 2px; }
+  .pb-h { font-size: 11.5px; }
+  .pb-s i { height: 5px; }
+  .t-board.mine .pb-g { gap: 3px; }
   .t-mysets.chips .t-chips.mine { margin-top: 4px; }
 }
 /* phone-to-phone invite hint */

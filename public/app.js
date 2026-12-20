@@ -160,12 +160,14 @@ function rentTable(color, compact) {
 function cardTitle(c) {
   const theme = document.documentElement.dataset.theme;
   if (c.type === 'money') return currencies[theme] || c.name;
-  return deckTitles[theme]?.[artSlot(c)] || c.name;
+  return deckTitles[theme]?.[cardSlot(c)] || c.name;
 }
+// One illustration per kind of card (see ART_CHOICE in decks.js).
+const cardSlot = c => pickedSlot(c, ART_CHOICE[document.documentElement.dataset.theme]);
 function deckArt(c) {
   const theme = document.documentElement.dataset.theme;
   if (!deckTitles[theme]) return '';
-  const slot = artSlot(c);
+  const slot = cardSlot(c);
   const caption = c.type === 'prop' ? (LEARN ? c.name : '') : cardTitle(c);
   const tile = slot % 16;
   const style = `--scene:url(decks/${theme}-${Math.floor(slot / 16)}.webp);--x:${tile % 4};--y:${Math.floor(tile / 4)}`;
@@ -239,7 +241,7 @@ function colSet(p, color, clickable) {
 // one slot per card a set needs, so you can compare what everyone holds at a glance.
 const WILD_ANY = 'conic-gradient(from 90deg,#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)';
 function boardHTML(p, clickable) {
-  const tiles = ORDER.map(color => {
+  const tiles = ORDER.filter(color => p.sets[color] && (p.sets[color].cards.length || p.sets[color].house || p.sets[color].hotel)).map(color => {
     const k = COLORS[color], g = p.sets[color], cards = g ? g.cards : [], full = p.complete.includes(color);
     const n = Math.min(cards.length, k.size), extra = cards.length - n;
     let fresh = '';
@@ -258,19 +260,23 @@ function boardHTML(p, clickable) {
       ${n ? `<div class="pb-f">${g.house ? '<u>🏠</u>' : ''}${g.hotel ? '<u>🏨</u>' : ''}${wild ? `<u class="pb-w">W${clickable ? '⇄' : ''}</u>` : ''}<em>${rentOf(p, color)}M</em></div>` : ''}
     </div>`;
   }).join('');
-  return `<div class="pb-g">${tiles}</div>`;
+  return tiles ? `<div class="pb-g">${tiles}</div>` : '<div class="pb-none">No properties yet</div>';
 }
 // Pick 5 or 10 columns, then the richest detail level that fits the space.
 function fitBoards() {
-  document.querySelectorAll('.t-board').forEach(b => {
-    const w = b.clientWidth;
-    b.classList.toggle('c10', (w >= 420 || (b.classList.contains('mine') && w >= 300)) && !b.classList.contains('modal'));
-    const tile = (b.classList.contains('c10') ? w / 10 : w / 5) - 4;
-    b.classList.remove('rich', 'mid', 'strip');
-    if (tile >= 74) { b.classList.add('rich'); if (b.scrollHeight <= b.clientHeight + 1) return; b.classList.remove('rich'); }
-    if (tile >= 44) { b.classList.add('mid'); if (b.scrollHeight <= b.clientHeight + 1) return; b.classList.remove('mid'); }
-    if (b.scrollHeight > b.clientHeight + 1) b.classList.add('strip');
-  });
+  // Owned sets only, as small tiles that wrap. Add detail while it still fits,
+  // and give every opponent the same level so the seats read alike.
+  const MODES = ['rich', 'mid', '', 'strip'];
+  const set = (b, m) => { b.classList.remove('rich', 'mid', 'strip'); if (m) b.classList.add(m); };
+  const fits = b => b.scrollHeight <= b.clientHeight + 1;
+  const level = b => { for (let i = 0; i < 3; i++) { set(b, MODES[i]); if (fits(b)) return i; } return 3; };
+  const boards = [...document.querySelectorAll('.t-board')];
+  boards.filter(b => b.classList.contains('modal')).forEach(b => set(b, 'rich'));
+  const seats = boards.filter(b => !b.classList.contains('modal') && !b.classList.contains('mine'));
+  boards.filter(b => b.classList.contains('mine')).forEach(b => set(b, ''));
+  if (innerWidth < 860) { seats.forEach(b => set(b, '')); return; } // phones: compact tiles, the seat grows to fit them
+  const worst = Math.max(0, ...seats.map(level));
+  seats.forEach(b => set(b, MODES[worst]));
 }
 
 // ---------- screens ----------
@@ -517,10 +523,9 @@ function gameHTML() {
   h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.needs === o.id ? 'needs' : ''} ${o.complete.length >= 2 ? 'threat' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="t-head">
         <div class="t-av">${face(o.id, o.bot ? '🤖' : esc(o.name[0].toUpperCase()))}</div>
-        <div class="t-who"><b><span class="t-nm">${esc(o.name)}</span> ${lvTag(o.id)}${diffTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount}<span class="t-ih">&nbsp;in hand</span><span class="t-ih2">&nbsp;cards</span><span class="t-pips2 ${o.complete.length ? 'on' : ''} ${o.complete.length >= 2 ? 'hot' : ''}">★${o.complete.length}/3</span></span></div>
-        <div class="t-bankbox">${bills(o, smallBills())}${plaque(o)}</div>
+        <div class="t-who"><b><span class="t-nm">${esc(o.name)}</span> ${lvTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount}<span class="t-ih">&nbsp;in hand</span><span class="t-ih2">&nbsp;cards</span><span class="t-pips2 ${o.complete.length ? 'on' : ''} ${o.complete.length >= 2 ? 'hot' : ''}">★${o.complete.length}/3</span></span></div>
+        <div class="t-bankbox">${plaque(o)}</div>
       </div>
-      ${bills(o, 4).replace('class="t-bills"', 'class="t-bills mob-bills"')}
       <div class="t-board" data-sets>${boardHTML(o)}</div>
     </div>`).join('')}</section>`;
 
