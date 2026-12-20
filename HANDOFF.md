@@ -2,6 +2,9 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-20 · ChatGPT (Home Screen icons)
+- Added Apple touch and manifest PNGs from the existing money card favicon plus server MIME mappings. Unrelated artwork remains local. Verified icon sizes and launch paths locally. Physical iPhone install untested. No unfinished code.
+
 ## 2026-12-20 · ChatGPT (favicons)
 - Added a stacked cash card tab icon. Existing deck and gallery edits remain separate. npm test passed. No pending icon work.
 
