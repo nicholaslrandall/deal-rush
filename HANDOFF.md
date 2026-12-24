@@ -2,12 +2,15 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
-## 2026-12-24 · Claude (shared links, money by denomination)
+## 2026-12-24 · Claude (shared links, money by denomination, whole-table rent)
 - **State:** committed locally, NOT pushed (a push restarts the live server).
 - **Shared links (`?room=CODE`):** never show "You left a game in progress". A link to your own table reopens it; a link to another table shows Join. The old seat is only given up once the new join works: live games warn about the forfeit first, bot games are kept under "Resume paused bot game", and a dead link leaves the saved game alone. Plain visits still ask rejoin or start new.
 - **Money:** `byValue` / `valueGroups` in app.js group bank cards by value, biggest first, with a count. Used by the bank sheet, payment screen, player sheet, bank chips and Table holdings.
 - **Checked:** npm test (0 stuck of 500), link cases with several browser players, screenshots at 375x812, 1366x768, 1920x1080. Not tried on a real phone or the live site.
-- **Next:** Nick wants whole-table rent paid by everyone at once. Not started; `advance()` in game.js still walks targets one at a time. Waiting for him to pick how Nope! works with it.
+- **Whole-table charges (2-color Rent, Party Time):** Nick picked "everything at once". `startPending` in game.js opens one bill per player in `pending.bills`; each bill has the old single-player shape. Use `g.waiting()` (everyone owed an answer) and `g.pendingFor(id)` (that player's bill), not `g.pending.stage`. Steals and one-player charges are unchanged, and games saved mid-charge by the old version still finish.
+- **Clock:** one per charge, restarted by a Nope!. When it runs out, everyone left is settled together. If the charger runs out of Nope!s, their other blocked bills settle on their own.
+- **Checked too:** test/table-rent.test.js, sim.js answers in random order, and four browsers at one table (Nope!s, timeout, bots, refresh).
+- **Next:** push when Nick says yes, then try a real game with friends.
 
 ## 2026-12-20 · ChatGPT (Home Screen icons)
 - Added Apple touch and manifest PNGs from the existing money card favicon plus server MIME mappings. Unrelated artwork remains local. Verified icon sizes and launch paths locally. Physical iPhone install untested. No unfinished code.
