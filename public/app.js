@@ -28,6 +28,9 @@ const ACT = {
   hotel: { a: '#b3261e', a2: '#8f1c15', d: 'Add to a full set with a House: +4M rent.' },
   doublerent: { a: '#c99a06', a2: '#9b7604', d: 'Play with a Rent card to double the rent.' },
 };
+// Bank cards grouped by what they're worth, biggest first: [[10, [card]], [5, [card, card]], ...]
+const byValue = cs => [...new Set(cs.map(c => c.value))].sort((a, b) => b - a).map(v => [v, sortCards(cs.filter(c => c.value === v))]);
+const valueGroups = (cs, card) => `<div class="denoms">${byValue(cs).map(([v, same]) => `<div class="denom"><h5>${v}M${same.length > 1 ? ` <span>× ${same.length}</span>` : ''}</h5><div class="pickgrid">${same.map(card).join('')}</div></div>`).join('')}</div>`;
 const sum = a => a.reduce((s, c) => s + (c ? c.value || 0 : 0), 0);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
@@ -514,12 +517,7 @@ function gameHTML() {
   const mode = SIDE(), wide = mode !== 'none';
   const pips = n => `<span class="t-pips ${n >= 2 ? 'hot' : ''}">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}<b>${n}/3</b></span>`;
   const plaque = (p, big) => { const v = sum(p.bank); return `<div class="t-cash ${big ? 'big' : ''} ${v ? '' : 'zero'} ${bump(p)}"><span class="lbl">${big ? 'Your bank' : 'Bank'}</span><b>${v}M</b></div>`; };
-  const bills = (p, max = 6) => {
-    if (!p.bank.length) return '';
-    const sorted = p.bank.slice().sort((a, b) => b.value - a.value);
-    const shown = sorted.length > max ? sorted.slice(0, max - 1) : sorted, rest = sorted.length - shown.length;
-    return `<div class="t-bills">${shown.map(c => `<span class="bill m${c.value}">${c.value}</span>`).join('')}${rest ? `<span class="bill more">+${rest}</span>` : ''}</div>`;
-  };
+  const bills = p => p.bank.length ? `<div class="t-bills">${byValue(p.bank).map(([v, same]) => `<span class="bill m${v}">${v}${same.length > 1 ? `<small>×${same.length}</small>` : ''}</span>`).join('')}</div>` : '';
   const setsOf = (p, mine) => ORDER.filter(c => p.sets[c]).map(c => stackHTML(p, c, mine && canPlay, true)).join('');
   const colsOf = (p, mine) => ORDER.filter(c => p.sets[c]).map(c => colSet(p, c, mine && canPlay)).join('');
 
@@ -570,7 +568,7 @@ function gameHTML() {
 
   // ---- my side of the table ----
   h += `<section class="t-mine" data-pid="${myId}">
-    <div class="t-mybank" data-mine-bank ${on(() => showCards('Your bank', me.bank))}>${plaque(me, true)}${bills(me, innerWidth < 860 ? 5 : 8)}</div>
+    <div class="t-mybank" data-mine-bank ${on(() => showBank(me))}>${plaque(me, true)}${bills(me)}</div>
     <div class="t-mysets">
       <div class="t-label">${lobby && lobby.members.find(x => x.id === myId && x.card) ? `<span class="nx-mini">${face(myId, '')}</span>` : ''}<span class="t-mytitle">Your properties</span> ${pips(me.complete.length)}</div>
       <div class="t-sets fit mine" data-mine-sets>${setsOf(me, true) || '<div class="t-empty">Play property cards to build sets</div>'}</div>
@@ -600,7 +598,7 @@ function whoPanel(id, label) {
     <span class="stars">${[0, 1, 2].map(k => `<i class="${k < o.complete.length ? 'on' : ''}">★</i>`).join('')}</span></div>
     <div class="t-board modal">${boardHTML(o)}</div>
     <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
-    <div class="obank">${o.bank.slice().sort((a, b) => b.value - a.value).map(c => `<span class="coin m${c.value}">${c.value}</span>`).join('')}</div>
+    <div class="obank">${byValue(o.bank).map(([v, same]) => `<span class="coins"><span class="coin m${v}">${v}</span>${same.length > 1 ? `<small>×${same.length}</small>` : ''}</span>`).join('')}</div>
     ${id === myId ? '' : `<button class="who-more" ${on(() => showPlayer(o))}>See all their cards ›</button>`}</div>`;
 }
 function isHost() { const me = lobby.members.find(m => m.id === myId); return lobby.host === myId || (lobby.hostOffline && me && !me.bot); }
@@ -688,11 +686,12 @@ function promptHTML(me) {
       document.querySelectorAll('.payment .pickgrid .card.sel').forEach(el => el.classList.remove('sel'));
       syncPayUI();
     }
+    const payCard = c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(e => togglePayment(c, e.target.closest('.card'))));
     const need = pd.amount - tot;
     const isOk = ready();
     return `<div class="prompt"><div class="sheet payment"><div class="pay-head">${clockHTML('insheet')}<h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay · No change given</div></div>
       <div class="payment-list">
-      ${groups.map(([g, cs]) => `<div class="pgroup"><h4><span>${esc(g)}</span><b>${sum(cs)}M</b></h4><div class="pickgrid">${cs.map(c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(e => togglePayment(c, e.target.closest('.card'))))).join('')}</div></div>`).join('')}
+      ${groups.map(([g, cs]) => `<div class="pgroup"><h4><span>${esc(g)}</span><b>${sum(cs)}M</b></h4>${g === 'Bank' ? valueGroups(cs, payCard) : `<div class="pickgrid">${cs.map(payCard).join('')}</div>`}</div>`).join('')}
       </div>
       <div class="paybar">
         <div class="paybar-top">
@@ -719,8 +718,8 @@ function sheet(title, sub, big, opts) {
     <div class="opts${grid}">${opts.map(o => `<button class="opt ${o.primary ? 'primary' : ''}" ${on(() => { closeModal(); o.fn(); })}>${o.sw ? `<span class="sw" style="background:${o.sw}"></span>` : ''}${o.label}${o.r ? `<span class="r">${o.r}</span>` : ''}</button>`).join('')}
     <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Cancel</button></div>`);
 }
-function showCards(title, cards) {
-  openModal(() => `<h2>${esc(title)}</h2><div class="pickgrid" style="margin-top:12px">${sortCards(cards).map(c => cardHTML(c)).join('') || '<div class="hint">Nothing here.</div>'}</div>
+function showBank(p) {
+  openModal(() => `<h2>Your bank · ${sum(p.bank)}M</h2><div style="margin-top:12px">${p.bank.length ? valueGroups(p.bank, c => cardHTML(c)) : '<div class="hint">Nothing here.</div>'}</div>
     <div class="opts" style="margin-top:14px"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`);
 }
 function smallBills() { return innerWidth < 860 ? 4 : (V && V.players.length >= 5 ? 4 : 6); }
@@ -728,7 +727,7 @@ function showPlayer(o) {
   openModal(() => `<h2>${o.bot ? '🤖 ' : ''}${esc(o.name)}</h2><div class="sub">${o.handCount} cards in hand · ${o.complete.length}/3 full sets · ${sum(o.bank)}M bank</div>
     ${whoPanel(o.id, o.complete.length >= 2 ? '⚠️ 1 set from winning' : `${o.complete.length}/3 sets`).replace(/<button class="who-more"[\s\S]*?<\/button>/, '')}
     <div class="pgroup"><h4>Full cards</h4><div class="sets" style="--mw:74px">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false)).join('') || '<div class="hint">None yet</div>'}</div></div>
-    <div class="pgroup"><h4>Bank · ${sum(o.bank)}M</h4><div class="pickgrid" style="--cw:58px">${sortPayCards(o.bank).map(c => cardHTML(c)).join('') || '<div class="hint">Empty</div>'}</div></div>
+    <div class="pgroup"><h4>Bank · ${sum(o.bank)}M</h4><div class="small-cards">${o.bank.length ? valueGroups(o.bank, c => cardHTML(c)) : '<div class="hint">Empty</div>'}</div></div>
     <div class="opts"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`);
 }
 function showTable() {

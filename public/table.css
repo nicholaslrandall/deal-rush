@@ -1059,3 +1059,12 @@ html[data-theme]:not([data-theme="classic"]) .card.rent .desc {
 @keyframes tapnear { 50% { transform: translateY(4px); box-shadow: 0 6px 10px #4ade80; } }
 @keyframes tapnear2 { 50% { transform: rotate(180deg) translateY(4px); box-shadow: 0 6px 10px #4ade80; } }
 @media (prefers-reduced-motion: reduce) { .tapphones i { animation: none !important; } }
+
+/* Money grouped by denomination: each value sits together under its own label */
+.denoms { --cw: clamp(72px, 18vw, 90px); display: flex; flex-wrap: wrap; gap: 10px 14px; }
+.small-cards .denoms { --cw: 58px; }
+.denom h5 { margin: 0 0 5px; font: 900 13px/1 Inter, system-ui; color: #fff; }
+.denom h5 span { color: var(--gold); }
+.denom .pickgrid { --cw: inherit; gap: 6px; }
+.t-bills .bill small, .coins small { margin-left: 2px; font-size: .85em; font-weight: 900; }
+.coins { display: inline-flex; align-items: center; margin-right: 4px; color: #fff; font-size: 13px; }
