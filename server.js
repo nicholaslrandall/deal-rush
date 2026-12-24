@@ -112,17 +112,18 @@ function broadcast(room) {
 }
 function scheduleBots(room) {
   const g = room.game; if (!g || room.timer || g.phase === 'over' || room.paused) return;
-  const who = room.members.find(m => m.id === g.needs());
-  if (!who || !who.bot) return;
+  const who = room.members.find(m => m.bot && g.waiting().includes(m.id));
+  if (!who) return;
   room.timer = setTimeout(() => {
     room.timer = null;
     if (room.game !== g || g.phase === 'over') return;
+    if (!g.waiting().includes(who.id)) return broadcast(room);
     try {
       const m = botMove(g, who.id, who.auto ? 'normal' : who.diff || 'normal'), before = g.lastPlay && g.lastPlay.seq;
       let err = g.act(who.id, m);
       botTalk(room, g, who, before);
       if (err) {
-        const pd = g.pending;
+        const pd = g.pendingFor(who.id);
         const fb = pd ? (pd.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(who.id), pd.amount) } : { type: 'respond', nope: false })
           : g.phase === 'discard' ? { type: 'discard', cards: g.P(who.id).hand.slice(0, g.P(who.id).hand.length - 7).map(c => c.id) } : { type: 'end' };
         err = g.act(who.id, fb);
@@ -130,16 +131,17 @@ function scheduleBots(room) {
       }
     } catch (e) { console.error(e); }
     broadcast(room);
-  }, (SPEED[room.settings.speed] || 1800) + Math.random() * 400);
+  }, ((SPEED[room.settings.speed] || 1800) + Math.random() * 400) / (g.pending && g.pending.bills ? 3 : 1)); // whole-table bills: bots don't hold people up
 }
 // Turn timer: each human decision (your turn, a Nope! choice, a payment, a discard) gets settings.timer seconds
 function clearClock(room) { clearTimeout(room.clock); room.clock = null; room.clockKey = null; room.deadline = null; }
 function armClock(room) {
   const g = room.game, secs = room.settings.timer | 0;
   if (!g || g.phase === 'over' || !secs) return clearClock(room);
-  const needs = g.needs(), who = room.members.find(m => m.id === needs);
-  if (!who || who.bot) return clearClock(room);
-  const pd = g.pending, key = [g.turnNo, needs, g.phase, g.seq || 0, g.playsLeft, g.P(needs).hand.length, pd ? pd.uid + pd.stage + pd.idx + pd.responder : ''].join('|');
+  const who = room.members.find(m => !m.bot && g.waiting().includes(m.id));
+  if (!who) return clearClock(room);
+  // a whole-table charge has one clock for everybody; a Nope! starts it again so the other side gets time to answer
+  const needs = who.id, pd = g.pending, key = pd && pd.bills ? [g.turnNo, pd.uid, pd.nopes || 0].join('|') : [g.turnNo, needs, g.phase, g.seq || 0, g.playsLeft, g.P(needs).hand.length, pd ? pd.uid + pd.stage + pd.idx + pd.responder : ''].join('|');
   if (key === room.clockKey) return;
   const ms = room.resumeMs || secs * 1000; room.resumeMs = null;
   clearTimeout(room.clock); room.clockKey = key; room.deadline = Date.now() + ms;
@@ -148,12 +150,23 @@ function armClock(room) {
 function timeout(room, g, who, key) {
   if (room.game !== g || room.clockKey !== key || g.phase === 'over' || room.paused) return;
   const pd = g.pending, p = g.P(who.id);
+  if (pd && pd.bills) return timeoutTable(room, g);
   g.say(`⏱ ${who.name} ran out of time`, 'big');
   if (pd && pd.stage === 'pay') g.act(who.id, { type: 'pay', cards: choosePay(g, p, pd.amount) });
   else if (pd) g.act(who.id, { type: 'respond', nope: false });
   else {
     if (g.phase === 'play') g.act(who.id, { type: 'end' });
     if (g.phase === 'discard' && g.cur === p) g.act(who.id, botMove(g, who.id));
+  }
+  room.clockKey = null; broadcast(room);
+}
+// time's up on a whole-table charge: settle for everyone who hasn't answered
+function timeoutTable(room, g) {
+  for (const m of room.members.filter(x => !x.bot && g.waiting().includes(x.id))) {
+    if (g.phase === 'over' || !g.pendingFor(m.id)) continue;
+    g.say(`⏱ ${m.name} ran out of time`, 'big');
+    for (let b; g.phase !== 'over' && (b = g.pendingFor(m.id));)
+      if (g.act(m.id, b.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(m.id), b.amount) } : { type: 'respond', nope: false })) break;
   }
   room.clockKey = null; broadcast(room);
 }

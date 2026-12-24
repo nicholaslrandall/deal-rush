@@ -51,6 +51,7 @@ function buildDeck() {
   return d; // 106 cards
 }
 
+const waitsOn = b => b.stage === 'pay' ? b.targets[b.idx] : b.responder;
 class Game {
   constructor(players) {
     this.players = players.map(p => ({ id: p.id, name: p.name, bot: !!p.bot, hand: [], bank: [], sets: {} }));
@@ -111,12 +112,16 @@ class Game {
     if (this.winner) return;
     for (const p of this.players) if (this.completeColors(p).length >= 3) { this.winner = p.id; this.phase = 'over'; this.pending = null; this.say(`🏆 ${p.name} wins with 3 full sets!`, 'big'); return; }
   }
-  needs() {
-    if (this.phase === 'over') return null;
-    const pd = this.pending;
-    if (pd) return pd.stage === 'pay' ? pd.targets[pd.idx] : pd.responder;
-    return this.cur.id;
+  // Unsettled bills and steals. Charging the whole table opens one bill per player, all at the same time.
+  open() { const pd = this.pending; return pd ? (pd.bills || [pd]).filter(b => b.idx < b.targets.length) : []; }
+  // what this player has to answer right now, if anything
+  pendingFor(pid) { return this.open().find(b => waitsOn(b) === pid) || null; }
+  // everyone the game is waiting for
+  waiting() {
+    if (this.phase === 'over') return [];
+    return this.pending ? [...new Set(this.open().map(waitsOn))] : [this.cur.id];
   }
+  needs() { return this.waiting()[0] || null; }
 
   act(pid, m) {
     if (this.phase === 'over') return 'Game over';
@@ -231,35 +236,43 @@ class Game {
 
   startPending(kind, p, targets, data) {
     this.uid = (this.uid || 0) + 1;
-    this.pending = { uid: this.uid, kind, actor: p.id, targets, idx: 0, ...data, blocked: false, responder: null, stage: null };
-    this.advance();
+    const bill = to => ({ uid: this.uid, kind, actor: p.id, targets: to, idx: 0, ...data, blocked: false, responder: null, stage: null });
+    this.pending = bill(targets);
+    if (kind === 'pay' && targets.length > 1) this.pending.bills = targets.map(t => { this.uid++; return bill([t]); });
+    for (const b of this.open()) this.advance(b);
+    this.settle();
   }
-  advance() {
-    const pd = this.pending;
-    while (pd && this.phase !== 'over' && pd.idx < pd.targets.length) {
+  advance(pd) {
+    while (this.phase !== 'over' && pd.idx < pd.targets.length) {
       const t = this.P(pd.targets[pd.idx]);
       pd.blocked = false; pd.responder = t.id; pd.stage = 'respond';
       if (this.hasNope(t)) return;
-      if (this.resolve()) return;
+      if (this.resolve(pd)) return;
     }
-    if (this.phase === 'over') return;
+  }
+  // move on once nobody owes an answer
+  settle() {
+    // someone who just used their last Nope! can't answer their other bills with it
+    for (const b of this.open()) if (this.phase !== 'over' && b.stage === 'respond' && !this.hasNope(this.P(b.responder)) && !this.resolve(b)) this.advance(b);
+    if (this.phase === 'over' || this.open().length) return;
     this.pending = null; this.after();
   }
   respond(p, nope) {
-    const pd = this.pending;
-    if (!pd || pd.stage !== 'respond' || pd.responder !== p.id) return 'Not waiting on you';
+    const pd = this.pendingFor(p.id);
+    if (!pd || pd.stage !== 'respond') return 'Not waiting on you';
     if (nope) {
       const c = p.hand.find(x => x.action === 'nope'); if (!c) return 'No Nope! card';
       this.show(p, c, 'play'); this.takeHand(p, c.id); this.discard.push(c);
+      this.pending.nopes = (this.pending.nopes || 0) + 1;
       pd.blocked = !pd.blocked; this.say(`✋ ${p.name} played Nope!`, 'big');
       const t = pd.targets[pd.idx]; pd.responder = p.id === t ? pd.actor : t;
-      if (this.hasNope(this.P(pd.responder))) return;
+      if (this.hasNope(this.P(pd.responder))) return this.settle();
     }
-    if (this.resolve()) return;
-    this.advance();
+    if (!this.resolve(pd)) this.advance(pd);
+    this.settle();
   }
-  resolve() { // returns true if waiting on a payment
-    const pd = this.pending, t = this.P(pd.targets[pd.idx]), a = this.P(pd.actor);
+  resolve(pd) { // returns true if waiting on a payment
+    const t = this.P(pd.targets[pd.idx]), a = this.P(pd.actor);
     if (pd.blocked) { this.say(`…blocked! ${t.name} is safe`); this.fxPush({ kind: 'blocked', from: a.id, to: t.id }); pd.idx++; return false; }
     if (pd.kind === 'pay') {
       const pay = this.payable(t), tot = sum(pay);
@@ -284,8 +297,8 @@ class Game {
     pd.idx++; this.checkWin(); return false;
   }
   pay(p, ids) {
-    const pd = this.pending;
-    if (!pd || pd.stage !== 'pay' || pd.targets[pd.idx] !== p.id) return 'Not your payment';
+    const pd = this.pendingFor(p.id);
+    if (!pd || pd.stage !== 'pay') return 'Not your payment';
     const all = this.payable(p), map = new Map(all.map(c => [c.id, c]));
     const sel = [...new Set(ids)].map(id => map.get(id)); if (sel.some(x => !x)) return 'Invalid card';
     const tot = sum(sel);
@@ -294,7 +307,7 @@ class Game {
     this.fxPush({ kind: 'pay', from: p.id, to: a.id, amount: tot, cards: sel.slice(0, 8) }); this.transfer(p, a, sel.map(c => c.id));
     this.say(`${p.name} paid ${a.name} ${tot}M (${paidWith(sel)})`);
     pd.idx++; this.checkWin(); if (this.phase === 'over') return;
-    this.advance();
+    this.advance(pd); this.settle();
   }
   transfer(from, to, ids) {
     const set = new Set(ids);
@@ -308,13 +321,14 @@ class Game {
     for (const id of [...set]) { const i = from.bank.findIndex(c => c.id === id); if (i >= 0) to.bank.push(from.bank.splice(i, 1)[0]); }
   }
 
-  view(pid) {
+  view(pid) { // `pending` and `needs` are from this player's side; `waiting` is everyone the table waits for
+    const waiting = this.waiting();
     return {
       players: this.players.map(p => ({ id: p.id, name: p.name, bot: p.bot, handCount: p.hand.length, bank: p.bank, sets: p.sets, complete: this.completeColors(p) })),
       hand: (this.P(pid) || { hand: [] }).hand,
-      turn: this.cur.id, playsLeft: this.playsLeft, phase: this.phase, pending: this.pending,
+      turn: this.cur.id, playsLeft: this.playsLeft, phase: this.phase, pending: this.pendingFor(pid) || this.pending,
       log: this.log.slice(-200), turnNo: this.turnNo, deckCount: this.deck.length, discardTop: this.discard[this.discard.length - 1] || null,
-      winner: this.winner, needs: this.needs(), lastPlay: this.lastPlay || null, fx: this.fx.slice(-8), fxSeq: this.fxSeq || 0,
+      winner: this.winner, needs: waiting.includes(pid) ? pid : waiting[0] || null, waiting, lastPlay: this.lastPlay || null, fx: this.fx.slice(-8), fxSeq: this.fxSeq || 0,
     };
   }
 }

@@ -393,6 +393,7 @@ function saveScroll() {
 let lastPk = '', responseView = 0;
 function restoreScroll(saved, pk) {
   const samePrompt = saved.pk === pk; lastPk = pk;
+  if (samePrompt) $('.prompt')?.classList.add('same'); // someone else paid: don't slide your sheet in again
   for (const sel of SCROLLERS) document.querySelectorAll(sel).forEach((e, i) => {
     const o = saved[sel] && saved[sel][i];
     if (e.hasAttribute('data-autoscroll')) { if (!o || o[2]) e.scrollTop = e.scrollHeight; else e.scrollTop = o[0]; return; }
@@ -536,7 +537,7 @@ function gameHTML() {
   </header>`;
 
   // ---- opponents' seats ----
-  h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.needs === o.id ? 'needs' : ''} ${o.complete.length >= 2 ? 'threat' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
+  h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.waiting.includes(o.id) ? 'needs' : ''} ${o.complete.length >= 2 ? 'threat' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
       <div class="t-head">
         <div class="t-av">${face(o.id, o.bot ? '🤖' : esc(o.name[0].toUpperCase()))}</div>
         <div class="t-who"><b><span class="t-nm">${esc(o.name)}</span> ${lvTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount}<span class="t-ih">&nbsp;in hand</span><span class="t-ih2">&nbsp;cards</span><span class="t-pips2 ${o.complete.length ? 'on' : ''} ${o.complete.length >= 2 ? 'hot' : ''}">★${o.complete.length}/3</span></span></div>
@@ -551,7 +552,7 @@ function gameHTML() {
     const need = V.hand.length - 7;
     note = `<div class="t-note warn"><span>Too many cards — pick <b>${need}</b> to discard (<span id="discard-count">${sel.size}</span>/${need})</span><button class="btn small" ${sel.size === need ? '' : 'disabled'} ${on(() => { move({ type: 'discard', cards: [...sel] }); sel.clear(); })}>Discard</button></div>`;
   } else if (pd && V.needs !== myId) {
-    note = `<div class="t-note"><span class="spin"></span>Waiting for <b>${esc(nameOf(V.needs))}</b> to ${pd.stage === 'pay' ? 'pay' : 'respond'}…</div>`;
+    note = `<div class="t-note"><span class="spin"></span>Waiting for <b>${V.waiting.map(id => esc(nameOf(id))).join(', ')}</b> to ${V.waiting.length > 1 || pd.stage === 'pay' || pd.bills ? 'pay' : 'respond'}…</div>`;
   } else if (canPlay) {
     note = `<div class="t-note go">Play up to <b>${V.playsLeft}</b> more card${V.playsLeft === 1 ? '' : 's'}</div>`;
   }
@@ -1137,7 +1138,7 @@ function clockHTML(extra = '') {
   const mine = V.needs === myId, left = secsLeft(), total = ((lobby.settings && lobby.settings.timer) || 60) * 1000, ms = V.deadline - (Date.now() + clockOff);
   const off = 100 - Math.max(0, Math.min(100, ms / total * 100));
   return `<div class="ring ${extra} ${mine ? 'mine' : ''} ${left <= 10 ? 'low' : ''} ${left <= 5 ? 'crit' : ''}"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle class="arc" data-arc cx="50" cy="50" r="44" pathLength="100" style="stroke-dashoffset:${off}"/></svg>
-    <b data-clock>${left}</b><small>${mine ? 'YOUR MOVE' : esc(nameOf(V.needs))}</small></div>`;
+    <b data-clock>${left}</b><small>${mine ? 'YOUR MOVE' : V.waiting.length > 1 ? V.waiting.length + ' players' : esc(nameOf(V.needs))}</small></div>`;
 }
 // every 100ms: drive the ring, the countdown and the sounds
 setInterval(() => {

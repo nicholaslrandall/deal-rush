@@ -33,7 +33,7 @@ function botMove(g, pid, level = 'normal') {
   return normalMove(g, pid);
 }
 function normalMove(g, pid) {
-  const p = g.P(pid), pd = g.pending;
+  const p = g.P(pid), pd = g.pendingFor(pid);
   if (pd) {
     if (pd.stage === 'respond') {
       const isTarget = pd.targets[pd.idx] === pid;
@@ -111,7 +111,7 @@ function normalMove(g, pid) {
 
 // ---------- Easy: banks big cards, rarely steals, never says Nope ----------
 function easyMove(g, pid) {
-  const p = g.P(pid), pd = g.pending;
+  const p = g.P(pid), pd = g.pendingFor(pid);
   if (pd) return pd.stage === 'respond' ? { type: 'respond', nope: false } : { type: 'pay', cards: choosePay(g, p, pd.amount) };
   if (g.phase === 'discard') { const need = p.hand.length - 7; return { type: 'discard', cards: p.hand.slice(0, need).map(c => c.id) }; }
   const hand = p.hand, opps = g.players.filter(x => x !== p), find = a => hand.find(c => c.action === a);
@@ -189,7 +189,7 @@ function hardPay(g, p, amount, actorId, costOnly) {
 }
 function hardKeep(c) { return c.action === 'nope' ? 200 : c.action === 'dealbreaker' ? 150 : keep(c); }
 function hardMove(g, pid) {
-  const p = g.P(pid), pd = g.pending;
+  const p = g.P(pid), pd = g.pendingFor(pid);
   if (pd) return pd.stage === 'respond' ? hardRespond(g, p, pd) : { type: 'pay', cards: hardPay(g, p, pd.amount, pd.actor) };
   if (g.phase === 'discard') {
     const need = p.hand.length - 7;

@@ -26,7 +26,7 @@ for (let n = 0; n < 400; n++) {
     let want = null;
     if (!g.pending && m.type === 'play') { const c = g.P(w).hand.find(x => x.id === m.card); if (c && c.type === 'rent') want = ladder(g.P(w), m.color) * (m.double ? 2 : 1); }
     const e = g.act(w, m);
-    if (e) g.act(w, g.pending ? (g.pending.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(w), g.pending.amount) } : { type: 'respond' }) : { type: 'end' });
+    if (e) g.act(w, g.pending ? (g.pendingFor(w).stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(w), g.pending.amount) } : { type: 'respond' }) : { type: 'end' });
     else if (want !== null) { rents++; const s = g.log.slice(-12).map(x => x.s).reverse().find(x => /charged \d+M rent/.test(x)); assert.strictEqual(+s.match(/charged (\d+)M/)[1], want, 'rent amount wrong: ' + s); }
   }
 }

@@ -5,8 +5,8 @@ for (let n = 0; n < 500; n++) {
   const np = 2 + n % 4; const g = new Game(Array.from({ length: np }, (_, i) => ({ id: 'p' + i, name: 'P' + i, bot: true })));
   let steps = 0;
   while (g.phase !== 'over' && steps < 5000) {
-    const w = g.needs(); const e = g.act(w, botMove(g, w, LEVELS[(n + +w.slice(1)) % 3]));
-    if (e) { errs[e] = (errs[e] || 0) + 1; g.act(w, g.pending ? (g.pending.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(w), g.pending.amount) } : { type: 'respond' }) : { type: 'end' }); }
+    const ask = g.waiting(), w = ask[Math.floor(Math.random() * ask.length)]; const e = g.act(w, botMove(g, w, LEVELS[(n + +w.slice(1)) % 3]));
+    if (e) { errs[e] = (errs[e] || 0) + 1; g.act(w, g.pending ? (g.pendingFor(w).stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(w), g.pending.amount) } : { type: 'respond' }) : { type: 'end' }); }
     steps++;
     const cnt = g.deck.length + g.discard.length + g.players.reduce((s, p) => s + p.hand.length + p.bank.length + Object.values(p.sets).reduce((a, x) => a + x.cards.length + (x.house ? 1 : 0) + (x.hotel ? 1 : 0), 0), 0);
     if (cnt !== 106) throw new Error('card count ' + cnt);

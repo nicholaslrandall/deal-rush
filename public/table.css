@@ -1068,3 +1068,4 @@ html[data-theme]:not([data-theme="classic"]) .card.rent .desc {
 .denom .pickgrid { --cw: inherit; gap: 6px; }
 .t-bills .bill small, .coins small { margin-left: 2px; font-size: .85em; font-weight: 900; }
 .coins { display: inline-flex; align-items: center; margin-right: 4px; color: #fff; font-size: 13px; }
+.prompt.same .sheet { animation: none; }

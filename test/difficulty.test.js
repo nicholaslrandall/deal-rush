@@ -11,7 +11,7 @@ function match(a, b, n) {
     while (g.phase !== 'over' && steps++ < 6000) {
       const w = g.needs(), l = lv[+w.slice(1)];
       const e = g.act(w, botMove(g, w, l));
-      if (e) { errs[l + ': ' + e] = (errs[l + ': ' + e] || 0) + 1; g.act(w, g.pending ? (g.pending.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(w), g.pending.amount) } : { type: 'respond' }) : { type: 'end' }); }
+      if (e) { errs[l + ': ' + e] = (errs[l + ': ' + e] || 0) + 1; g.act(w, g.pending ? (g.pendingFor(w).stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(w), g.pending.amount) } : { type: 'respond' }) : { type: 'end' }); }
     }
     if (g.winner) wins[lv[+g.winner.slice(1)]]++; else stuck++;
   }
