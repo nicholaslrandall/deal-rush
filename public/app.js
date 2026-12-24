@@ -59,7 +59,12 @@ let roomParam = (new URLSearchParams(location.search).get('room') || '').toUpper
 let askResume = (() => { try { const s = JSON.parse(localStorage.getItem('dr_session')); return !!(s && s.code); } catch { return false; } })(), inGame = false;
 // A refresh of the tab you were playing in (same tab, same room) reconnects straight away; only old links and new tabs ask.
 try { const s = JSON.parse(localStorage.getItem('dr_session')), live = sessionStorage.getItem('dr_live'); if (s && s.code && live === s.code && (!roomParam || roomParam === s.code) && !/mode=/.test(location.search)) { askResume = false; inGame = true; roomParam = ''; } } catch { }
-if (askResume && roomParam) { const s = JSON.parse(localStorage.getItem('dr_session')); if (s.code === roomParam) { roomParam = ''; history.replaceState(null, '', location.pathname); } }
+// A shared link says where to go, so it never asks: your own table opens straight away, any other table shows its Join screen.
+let linkFrom = null; // the saved game you still have while joining another table from a link
+if (askResume && roomParam) {
+  const s = JSON.parse(localStorage.getItem('dr_session')); askResume = false;
+  if (s.code === roomParam) { inGame = true; roomParam = ''; } else linkFrom = s;
+}
 
 // ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
 const NXQ = window.NexusParams || new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.com';
@@ -130,7 +135,7 @@ function send(m) {
 const move = m => send({ t: 'act', move: m });
 let lastSig = '', restoring = false;
 function handle(m) {
-  if (m.t === 'joined') { if(S.get('dr_parked')?.session?.code===m.code)S.set('dr_parked',null); restoring = false; askResume = false; inGame = true; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); try { sessionStorage.setItem('dr_live', m.code); } catch { } history.replaceState(null, '', '?room=' + m.code); }
+  if (m.t === 'joined') { if (linkFrom) leaveOldTable(m.code); if(S.get('dr_parked')?.session?.code===m.code)S.set('dr_parked',null); restoring = false; askResume = false; inGame = true; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); try { sessionStorage.setItem('dr_live', m.code); } catch { } history.replaceState(null, '', '?room=' + m.code); }
   else if (m.t === 'state') {
     if (m.snap && lobby !== undefined) { try { localStorage.setItem('dr_snap', JSON.stringify({ code: m.room.code, snap: m.snap })); } catch {} }
     const wasTurn = V && V.needs === myId;
@@ -141,6 +146,7 @@ function handle(m) {
     if (V && V.needs === myId && !wasTurn && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(30);
     render();
   }
+  else if (m.t === 'error' && linkFrom) toast(m.msg); // that link didn't work: the saved game is untouched, and Back returns to it
   else if (m.t === 'error') {
     // server restarted (e.g. an update): bring our game back from the sealed snapshot
     const s = S.get('dr_session'), snap = (() => { try { return JSON.parse(localStorage.getItem('dr_snap')); } catch { return null; } })();
@@ -408,7 +414,7 @@ function homeHTML() {
       <button class="btn" ${on(startNew)}>${startMode === 'create' ? '＋ Start a new room' : '✦ Start a new game'}</button></div></div>`;
   if (roomParam) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
     <div class="panel"><h3>Join room ${esc(roomParam)}</h3>${nameInput}
-    <button class="btn primary" ${on(() => send({ t: 'join', code: roomParam, name: getName() }))}>Join game</button>
+    <button class="btn primary" ${on(joinFromLink)}>Join game</button>
     <button class="btn" ${on(() => { history.replaceState(null, '', location.pathname); location.reload(); })}>Back</button></div></div>`;
   return `<div class="home">${hubBtn()}
     <button class="btn small dr-social" data-pals>Friends & invites</button>
@@ -482,6 +488,17 @@ async function shareLink(url) {
 function startFromHub() { startMode = null; dropSaved(); send({ t: 'create', name: S.get('dr_name') || 'Player', bots: 0, diff: botDiff, start: false }); }
 function resumeSaved() { const s = S.get('dr_session'); askResume = false; startMode = null; if (s) send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' }); }
 function startNew() { if(S.get('dr_competitive') && !confirm('Leave your live game? This forfeits your place and earns no XP.')) return; askResume = false; if (startMode) return startFromHub(); dropSaved(); render(); }
+function joinFromLink() {
+  if (linkFrom && S.get('dr_competitive') && !confirm('Leave your live game? This forfeits your place and earns no XP.')) return;
+  send({ t: 'join', code: roomParam, name: getName() });
+}
+// You're in at the new table, so the old seat can go. A game against bots is kept for later instead.
+function leaveOldTable(code) {
+  const old = linkFrom, snap = S.get('dr_snap'); linkFrom = null;
+  if (old.code === code) return;
+  if (!S.get('dr_competitive') && snap && snap.code === old.code) S.set('dr_parked', { session: old, snapshot: snap });
+  else send({ t: 'leave', code: old.code, token: old.token });
+}
 function dropSaved() { S.set('dr_competitive',false); try { localStorage.removeItem('dr_snap'); } catch {} const s = S.get('dr_session'); if (s) send({ t: 'leave', code: s.code, token: s.token }); S.set('dr_session', null); }
 function leave() { dropSaved(); setTimeout(() => { history.replaceState(null, '', location.pathname); location.reload(); }, 300); }
 function soloWithBots() { return lobby && lobby.members.every(m => m.id === myId || (m.bot && !m.auto)); }
