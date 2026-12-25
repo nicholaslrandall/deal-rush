@@ -9,7 +9,7 @@ html[data-theme="magic"] {
 html[data-theme="magic"] body::before,
 html[data-theme="magic"] body::after { content:none }
 html[data-theme="magic"] body {
-  background:linear-gradient(180deg,#100d2447 0%,#18112c82 58%,#120e24eb 100%),url("decks/magic-board.webp") center top/cover no-repeat fixed #121127;
+  background:linear-gradient(180deg,#100d2447 0%,#18112c82 58%,#120e24eb 100%),url("decks/magic-board.webp?v=6") center top/cover no-repeat fixed #121127;
 }
 html[data-theme="magic"] .home { background:transparent }
 html[data-theme="magic"] .home .logo {
@@ -21,22 +21,20 @@ html[data-theme="magic"] .home .logo {
   filter:none;
 }
 html[data-theme="magic"] .home :is(.tag,.panel h3) { color:#fff0c9; text-shadow:0 2px 6px #0f0a1e }
-html[data-theme="magic"] .home :is(.panel,.nx-home,.dr-social,.btn.learn),
-html[data-theme="magic"] .tb :is(.t-top,.t-handbar),
+html[data-theme="magic"] .home :is(.panel,.nx-home,.btn.learn),
 html[data-theme="magic"] :is(#modal .sheet,.prompt .sheet) {
   background:linear-gradient(125deg,#521d38eb,#24182ff2 72%);
   border-color:#c09562;
   box-shadow:inset 0 0 0 3px #25152c,inset 0 0 0 4px #c99e5d55,0 6px 18px #0e081b80;
 }
-html[data-theme="magic"] :is(.home,.t-handbar) .btn.primary,
+html[data-theme="magic"] :is(.home,.dock) .btn.primary,
 html[data-theme="magic"] .t-turn.me {
   background:linear-gradient(#ffeab4,#e6ae5e);
   color:#321524;
 }
-html[data-theme="magic"] .t-side,
-html[data-theme="magic"] .t-wrap { background:#1b132a }
+html[data-theme="magic"] :is(.t-wrap.one .t-side,.dpanel) { background:#1b132a }
 html[data-theme="magic"] .tb {
-  background:linear-gradient(180deg,#120d2661 0%,#21133029 40%,#110d248c 100%),url("decks/magic-board.webp") center/cover no-repeat #26182d;
+  background:linear-gradient(180deg,#120d2661 0%,#21133029 40%,#110d248c 100%),url("decks/magic-board.webp?v=6") center/cover no-repeat #26182d;
   box-shadow:inset 0 0 0 3px #ae8151,inset 0 0 55px #10071ccc;
 }
 html[data-theme="magic"] .tb::before { opacity:.04 }
@@ -46,9 +44,7 @@ html[data-theme="magic"] .t-seat {
   box-shadow:0 6px 18px #0b061666;
 }
 html[data-theme="magic"] .t-seat.turn { border-color:var(--gold); box-shadow:0 0 0 1px var(--gold),0 0 28px #ffd88d4d }
-html[data-theme="magic"] :is(.t-pile>span,.t-label) { color:#f6e8d5; text-shadow:0 1px 4px #0f081c }
-html[data-theme="magic"] .t-note:not(.warn):not(.go) { background:#1d122ede; border:1px solid #c0956259 }
-html[data-theme="magic"] :is(.t-backs i,.backs i,.card.back) {
+html[data-theme="magic"] :is(.t-cards i,.card.back) {
   background:#761938;
   border-color:#ffdda0;
 }

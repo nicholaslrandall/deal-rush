@@ -7,11 +7,11 @@ html[data-theme="stars"] {
 }
 html[data-theme="stars"] body::before { display:none }
 html[data-theme="stars"] body {
-  background:linear-gradient(180deg,#040a1840 0%,#060d2088 58%,#060d20e6 100%),url("decks/stars-board.webp") center top/cover no-repeat fixed #060d20;
+  background:linear-gradient(180deg,#040a1840 0%,#060d2088 58%,#060d20e6 100%),url("decks/stars-board.webp?v=6") center top/cover no-repeat fixed #060d20;
   box-shadow:none;
 }
 html[data-theme="stars"] .tb {
-  background:linear-gradient(180deg,#040b1a59 0%,#0611262e 38%,#040a1880 100%),url("decks/stars-board.webp") center/cover no-repeat #060d20;
+  background:linear-gradient(180deg,#040b1a59 0%,#0611262e 38%,#040a1880 100%),url("decks/stars-board.webp?v=6") center/cover no-repeat #060d20;
   box-shadow:inset 0 0 0 3px #4b6e91,inset 0 0 60px #020713cc;
 }
 html[data-theme="stars"] .tb::before { background:#030b19; opacity:.14 }
@@ -28,7 +28,7 @@ html[data-theme="stars"] .home .logo {
   font-family:'Archivo Black',system-ui;
 }
 html[data-theme="stars"] .home .tag { color:white; text-shadow:0 2px 6px #000 }
-html[data-theme="stars"] :is(.home>.nx-home,.home>.dr-social,.home .panel,.home .btn.learn,.tb .t-top,.tb .t-handbar,#modal .sheet,.prompt .sheet,.t-wrap .t-side) {
+html[data-theme="stars"] :is(.home>.nx-home,.home .panel,.home .btn.learn,#modal .sheet,.prompt .sheet,.t-wrap.one .t-side,.dpanel) {
   background:#0b182ceb;
   border-color:#50779d;
   border-radius:12px;
@@ -40,17 +40,15 @@ html[data-theme="stars"] .t-seat {
   box-shadow:0 6px 18px #0006;
 }
 html[data-theme="stars"] .t-seat.turn { border-color:var(--gold); box-shadow:0 0 0 1px var(--gold),0 0 28px #ffe2644d }
-html[data-theme="stars"] :is(.t-pile>span,.t-label) { color:#d8eeff; text-shadow:0 1px 4px #020814 }
-html[data-theme="stars"] .t-note:not(.warn):not(.go) { background:#08152bd9; border:1px solid #50779d66 }
 html[data-theme="stars"] .home :is(.hint,.sub,.sublbl,.btn.learn) { color:#c4eaff }
 html[data-theme="stars"] .home .panel h3 { color:white }
-html[data-theme="stars"] :is(.home .btn.primary,.t-handbar .btn.primary,.t-turn.me) {
+html[data-theme="stars"] :is(.home .btn.primary,.dock .btn.primary,.t-turn.me) {
   background:linear-gradient(#ffed8a,#ffce42);
   color:#141725;
   box-shadow:0 0 14px #ffd66642;
 }
 html[data-theme="stars"] .home .panel :is(button,input) { border-radius:9px }
-html[data-theme="stars"] :is(.card.back,.t-backs i,.backs i) { background:#0a1633; border-color:#b5eaff }
+html[data-theme="stars"] :is(.card.back,.t-cards i) { background:#0a1633; border-color:#b5eaff }
 html[data-theme="stars"] .card.back .inner {
   border-color:#5eafd4;
   background:radial-gradient(circle,#07162c 39%,#8edfff 40%,transparent 42%,transparent 47%,#5ba0bd 48%,transparent 49%),repeating-conic-gradient(#285283 0deg 1deg,#102342 1deg 12deg);

@@ -30,7 +30,6 @@ const ACT = {
 };
 // Bank cards grouped by what they're worth, biggest first: [[10, [card]], [5, [card, card]], ...]
 const byValue = cs => [...new Set(cs.map(c => c.value))].sort((a, b) => b - a).map(v => [v, sortCards(cs.filter(c => c.value === v))]);
-const valueGroups = (cs, card) => `<div class="denoms">${byValue(cs).map(([v, same]) => `<div class="denom"><h5>${v}M${same.length > 1 ? ` <span>× ${same.length}</span>` : ''}</h5><div class="pickgrid">${same.map(card).join('')}</div></div>`).join('')}</div>`;
 const sum = a => a.reduce((s, c) => s + (c ? c.value || 0 : 0), 0);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
@@ -71,33 +70,35 @@ if (askResume && roomParam) {
 
 // ---------- Nick's Nexus link: ?nx=<token>&nxname=<name>&nxhub=<url>&mode=bots|create ----------
 const NXQ = window.NexusParams || new URLSearchParams(location.search), NEXUS_HUB = 'https://nicks-nexus.com';
+// Only our own hub may be named in a link: it receives your sign-in token and is where Home goes.
+const okHub = h => /^(https:\/\/((www\.)?nicks-nexus\.com|nicks-nexus[\w-]*\.vercel\.app)|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/.test(h || '') ? h : '';
 let startMode = NXQ.get('mode') === 'create' ? NXQ.get('mode') : null, nxCard = S.get('dr_card');
 const LEARN = NXQ.get('mode') === 'learn' && !roomParam; // offline "Learn to play" tutorial
 const LEVELS = [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], levelName = d => (LEVELS.find(x => x[0] === d) || [, 'Normal'])[1];
 let botDiff = LEVELS.some(x => x[0] === S.get('dr_diff')) ? S.get('dr_diff') : 'normal';
 (() => {
-  const t = NXQ.get('nx'), hub = NXQ.get('nxhub'), nm = NXQ.get('nxname'), d = NXQ.get('diff');
-  if (hub && /^https?:\/\/[^/]+$/.test(hub)) S.set('dr_hub', hub);
+  const t = NXQ.get('nx'), nm = NXQ.get('nxname'), d = NXQ.get('diff'), hub = okHub(NXQ.get('nxhub'));
+  if (hub) S.set('dr_hub', hub);
   if (d && LEVELS.some(x => x[0] === d)) { botDiff = d; S.set('dr_diff', d); }
-  if (t && hub && /^https?:\/\/[^/]+$/.test(hub)) { S.set('dr_nx', { t, hub }); if (nm) S.set('dr_name', nm.slice(0, 16)); }
+  if (t && hub) { S.set('dr_nx', { t, hub }); if (nm) S.set('dr_name', nm.slice(0, 16)); }
   if (t || startMode || ['bots','menu'].includes(NXQ.get('mode'))) history.replaceState(null, '', location.pathname + (roomParam ? '?room=' + roomParam : ''));
 })();
 // back to the hub: the nxhub we were sent from, else the public hub
-const hubUrl = () => ((S.get('dr_nx') || {}).hub || S.get('dr_hub') || NEXUS_HUB) + '/';
+const hubUrl = () => (okHub((S.get('dr_nx') || {}).hub) || okHub(S.get('dr_hub')) || NEXUS_HUB) + '/';
 const hubBtn = () => `<a class="nx-home" href="${esc(hubUrl())}">🏠 Nexus</a>`;
 const diffTag = id => { const m = lobby && lobby.members.find(x => x.id === id); return m && m.bot && m.diff ? `<span class="dtag ${m.diff}">${levelName(m.diff)}</span>` : ''; };
 async function loadCard() {
-  const nx = S.get('dr_nx'); if (!nx) return;
+  const nx = S.get('dr_nx'); if (!nx || !okHub(nx.hub)) return;
   try {
     const r = await fetch(nx.hub + '/api/card?t=' + encodeURIComponent(nx.t), { signal: AbortSignal.timeout(3000) });
     if (r.ok) { nxCard = await r.json(); S.set('dr_card', nxCard); S.set('dr_name', nxCard.name.slice(0, 16)); if (!lobby) render(); }
     else if (r.status === 404) { S.set('dr_nx', null); S.set('dr_card', null); nxCard = null; }
   } catch { }
 }
-// a member's hero picture + level badge (or the old letter/robot bubble)
-function face(id, fallback) {
+// a member's hero picture + level badge
+function face(id) {
   const m = lobby && lobby.members.find(x => x.id === id), c = m && m.card;
-  if (!c) return fallback;
+  if (!c) return '';
   return `<img class="nx-av" src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer"><span class="nx-lv" title="Level ${c.level}">${c.level}</span>`;
 }
 const lvTag = id => { const m = lobby && lobby.members.find(x => x.id === id); return m && m.card ? `<span class="nx-lvl" title="Nexus level">LV${m.card.level}</span>` : ''; };
@@ -106,12 +107,13 @@ let clockOff = 0, sortHand = S.get('dr_sort') !== false, fanDealt = false;
 let seen = new Set(), seenNext = new Set(), firstPaint = true, lastSeq = 0, lastTurn = null, lastWinner = null, prevBank = {};
 let ws, lobby = null, V = null, myId = null, botCount = S.get('dr_bots') || 2, sel = new Set(), paySel = new Set(), payKey = '';
 
-// click handler registry: m = main screen, d = modal
-const REG = { m: [], d: [] }; let cur = 'm';
-function on(fn) { REG[cur].push(fn); return `data-h="${cur}${REG[cur].length - 1}"`; }
+// Click handlers live in a list per screen region, so a region can be left alone when its HTML hasn't changed.
+// d = modal, p = raised card, app = home and lobby, the rest are parts of the table (see render)
+const REG = { d: [] }; let cur = 'd';
+function on(fn) { REG[cur].push(fn); return `data-h="${cur}:${REG[cur].length - 1}"`; }
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-h]'); if (!el) return;
-  const k = el.dataset.h, fn = REG[k[0]][+k.slice(1)]; if (fn) { e.preventDefault(); SFX.play(el.classList.contains('card') ? 'flip' : 'tap'); fn(e); }
+  const [r, i] = el.dataset.h.split(':'), fn = REG[r] && REG[r][i]; if (fn) { e.preventDefault(); SFX.play(el.classList.contains('card') ? 'flip' : 'tap'); fn(e); }
 });
 
 // ---------- networking ----------
@@ -133,26 +135,29 @@ function send(m) {
   if (LEARN) return tutSend(m);
   if(['create','join','restore','leave'].includes(m.t))m.access=window.NexusAccess;
   if ((m.t === 'create' || m.t === 'join') && S.get('dr_nx')) { m.nx = S.get('dr_nx').t; if (nxCard) m.card = { name: nxCard.name, level: nxCard.level, avatar: nxCard.avatar }; }
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Reconnecting…');
+  if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; }
+  toast('Reconnecting…'); return false;
 }
 const move = m => send({ t: 'act', move: m });
-let lastSig = '', restoring = false;
+let restoring = false, snapT = 0, snapNew = null;
+// Writing storage blocks the page, so keep only the newest snapshot and save it once the table has been drawn.
+function saveSnap() { clearTimeout(snapT); snapT = 0; if (snapNew) { try { localStorage.setItem('dr_snap', JSON.stringify(snapNew)); } catch { } snapNew = null; } }
+addEventListener('pagehide', saveSnap);
 function handle(m) {
   if (m.t === 'joined') { if (linkFrom) leaveOldTable(m.code); if(S.get('dr_parked')?.session?.code===m.code)S.set('dr_parked',null); restoring = false; askResume = false; inGame = true; myId = m.id; S.set('dr_session', { code: m.code, token: m.token }); try { sessionStorage.setItem('dr_live', m.code); } catch { } history.replaceState(null, '', '?room=' + m.code); }
   else if (m.t === 'state') {
-    if (m.snap && lobby !== undefined) { try { localStorage.setItem('dr_snap', JSON.stringify({ code: m.room.code, snap: m.snap })); } catch {} }
+    if (m.snap) { snapNew = { code: m.room.code, snap: m.snap }; snapT ||= setTimeout(saveSnap, 150); }
     const wasTurn = V && V.needs === myId;
-    const sig = JSON.stringify(m.game) + JSON.stringify({ ...m.room, chat: 0 }), chatOnly = V && m.game && sig === lastSig; lastSig = sig;
     lobby = m.room; V = m.game;
     if(!LEARN) S.set('dr_competitive',!!(V && !V.winner && !soloWithBots())); clockOff = (m.now || Date.now()) - Date.now();
-    if (chatOnly) { chatUpdate(); return; }
     if (V && V.needs === myId && !wasTurn && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(30);
     render();
   }
   else if (m.t === 'error' && linkFrom) toast(m.msg); // that link didn't work: the saved game is untouched, and Back returns to it
   else if (m.t === 'error') {
+    if (sent) { sent = null; marks(); } // that play was refused: the card goes back
     // server restarted (e.g. an update): bring our game back from the sealed snapshot
-    const s = S.get('dr_session'), snap = (() => { try { return JSON.parse(localStorage.getItem('dr_snap')); } catch { return null; } })();
+    saveSnap(); const s = S.get('dr_session'), snap = (() => { try { return JSON.parse(localStorage.getItem('dr_snap')); } catch { return null; } })();
     if (m.msg === 'Room not found' && s && snap && snap.code === s.code && !restoring) { restoring = true; toast('Restoring your game…'); return send({ t: 'restore', snap: snap.snap, token: s.token }); }
     restoring = false;
     toast(m.msg);
@@ -169,15 +174,16 @@ function rentTable(color, compact) {
 function cardTitle(c) {
   const theme = document.documentElement.dataset.theme;
   if (c.type === 'money') return currencies[theme] || c.name;
+  if (LEARN && c.type === 'prop') return c.name; // the coach calls cards by these names
   return deckTitles[theme]?.[cardSlot(c)] || c.name;
 }
 // One illustration per kind of card (see ART_CHOICE in decks.js).
 const cardSlot = c => pickedSlot(c, ART_CHOICE[document.documentElement.dataset.theme]);
-function deckArt(c) {
+function deckArt(c, named = true) {
   const theme = document.documentElement.dataset.theme;
   if (!deckTitles[theme]) return '';
   const slot = cardSlot(c);
-  const caption = c.type === 'prop' ? (LEARN ? c.name : '') : cardTitle(c);
+  const caption = named && c.type !== 'prop' ? cardTitle(c) : '';
   const tile = slot % 16;
   const style = `--scene:url(decks/${theme}-${Math.floor(slot / 16)}.webp?v=6);--x:${tile % 4};--y:${Math.floor(tile / 4)}`;
   return `<div class="deck-art" style="${style}">${caption ? `<span>${esc(caption)}</span>` : ''}</div>`;
@@ -207,200 +213,128 @@ function cardHTML(c, cls = '', attrs = '') {
 function fitName(n) { const w = Math.max(...n.split(/\s+/).map(x => x.length)); return Math.min(.86, 5.6 / Math.max(w, 1)).toFixed(3); }
 const CARDS = new Map(); // every card drawn on screen, by id, for the zoom preview
 const backHTML = () => `<div class="card back"><div class="inner"><b>DEAL<br>RUSH</b></div></div>`;
-function oppSet(o, color) {
-  const g = o.sets[color], k = COLORS[color], full = o.complete.includes(color);
-  const card = c => {
-    const fresh = seen.has(c.id) || firstPaint ? '' : 'fresh'; seenNext.add(c.id);
-    const bg = c.type === 'wild' && c.any ? 'conic-gradient(from 90deg,#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : c.type === 'wild' ? `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)` : k.hex;
-    const name = c.type === 'wild' ? (c.any ? 'Wild · any' : 'Wild') : cardTitle(c);
-    CARDS.set(c.id, c);
-    return `<div data-cid="${esc(c.id)}" class="ocard ${fresh} ${k.dark && c.type !== 'wild' ? 'dark' : ''}" style="--bg:${bg}">${c.value ? `<b>${c.value}</b>` : ''}<span>${esc(name)}</span></div>`;
-  };
-  const bld = (g.house ? `<div class="ocard bld">🏠 ${esc(cardTitle(g.house))} <b>${g.house.value}</b></div>` : '') + (g.hotel ? `<div class="ocard bld">🏨 ${esc(cardTitle(g.hotel))} <b>${g.hotel.value}</b></div>` : '');
-  return `<div class="oset ${full ? 'full' : ''}" style="--c:${k.hex}">${g.cards.map(card).join('')}${bld}<div class="ofoot">${full ? '★ ' : ''}${k.label} ${Math.min(g.cards.length, k.size)}/${k.size} · ${rentOf(o, color)}M</div></div>`;
-}
-function bump(o) { const v = sum(o.bank), was = prevBank[o.id]; prevBank[o.id] = v; return was !== undefined && was !== v ? (v > was ? 'up' : 'down') : ''; }
-const stackStep = .33;
-function stackHTML(p, color, clickable, opp) {
-  const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
-  const items = [...g.cards, g.house, g.hotel].filter(Boolean);
-  const step = opp ? `var(--step, calc(var(--mw) * ${stackStep}))` : 'var(--mw)*0.46', h = `calc(var(--mw)*1.45 + ${step}*${items.length - 1})`;
-  return `<div class="stack ${full ? 'full' : ''} ${opp ? 'o' : ''}" style="height:${h};--k1:${Math.max(1, items.length - 1)};--sc:${k.hex}">${items.map((c, i) => {
-    const cl = clickable && c.type === 'wild' ? on(() => moveWild(c, color)) : '';
-    return cardHTML(c, '', `style="top:calc(${step}*${i});z-index:${i}" ${cl}`);
-  }).join('')}<span class="badge ${full ? 'full' : ''}"><u class="bcol">${esc(SHORT_COLOR[color])}</u>${full ? '★ ' : ''}${Math.min(g.cards.length, k.size)}/${k.size}<em>${rentOf(p, color)}M</em></span></div>`;
-}
-// mid-pressure ledger column: full card names, wilds, buildings and rent without shrinking into illegible miniature cards
-function colSet(p, color, clickable) {
-  const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
-  const rows = g.cards.map(c => {
-    const fresh = seen.has(c.id) || firstPaint ? '' : 'fresh'; seenNext.add(c.id); CARDS.set(c.id, c);
-    const wild = c.type === 'wild';
-    const wbg = wild ? (c.any ? 'conic-gradient(from 90deg,#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)' : `linear-gradient(135deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)`) : '';
-    const act = clickable && wild ? `${on(e => { e.stopPropagation(); moveWild(c, color); })} role="button" tabindex="0"` : '';
-    const nm = wild ? (c.any ? 'Wild · any' : `Wild (${c.colors.map(x => SHORT_COLOR[x]).join('/')})`) : cardTitle(c);
-    return `<div data-cid="${esc(c.id)}" class="cset-r ${fresh} ${wild ? 'wild' : ''} ${clickable && wild ? 'canmove' : ''}" ${act}>${wild ? `<i class="wsw" style="background:${wbg}"></i>` : ''}${c.value ? `<b>${c.value}</b>` : ''}<span>${esc(nm)}</span>${clickable && wild ? '<small>⇄</small>' : ''}</div>`;
-  }).join('');
-  const bld = [g.house && ['🏠', g.house, '+3M'], g.hotel && ['🏨', g.hotel, '+4M']].filter(Boolean).map(([ic, c, bonus]) => {
-    seenNext.add(c.id); CARDS.set(c.id, c);
-    return `<div data-cid="${esc(c.id)}" class="cset-r bld"><i>${ic}</i><span>${esc(cardTitle(c))}</span><small>${bonus}</small></div>`;
-  }).join('');
-  return `<div class="cset ${full ? 'full' : ''}" style="--c:${k.hex}"><div class="cset-h ${k.dark ? 'dark' : ''}"><span>${full ? '★ ' : ''}${esc(SHORT_COLOR[color])} <i>${Math.min(g.cards.length, k.size)}/${k.size}</i></span><em>${rentOf(p, color)}M</em></div><div class="cset-b">${rows}${bld}</div></div>`;
-}
-// Property board: every player gets the same fixed grid of all ten color groups,
-// one slot per card a set needs, so you can compare what everyone holds at a glance.
+
+// ---------- property sets: one look everywhere ----------
 const WILD_ANY = 'conic-gradient(from 90deg,#e03131,#f5cf1b,#21a35a,#1d4ea8,#d6409a,#e03131)';
-function boardHTML(p, clickable) {
-  const tiles = ORDER.filter(color => p.sets[color] && (p.sets[color].cards.length || p.sets[color].house || p.sets[color].hotel)).map(color => {
-    const k = COLORS[color], g = p.sets[color], cards = g ? g.cards : [], full = p.complete.includes(color);
-    const n = Math.min(cards.length, k.size), extra = cards.length - n;
-    let fresh = '';
-    [...cards, g && g.house, g && g.hotel].filter(Boolean).forEach(c => { if (!firstPaint && !seen.has(c.id)) fresh = 'fresh'; seenNext.add(c.id); CARDS.set(c.id, c); });
-    const slots = Array.from({ length: k.size }, (_, i) => {
-      const c = cards[i]; if (!c) return '<i class="pb-e"></i>';
-      const wild = c.type === 'wild', bg = wild ? (c.any ? WILD_ANY : `linear-gradient(100deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)`) : '';
-      return `<i class="pb-c ${wild ? 'w' : ''}" data-cid="${esc(c.id)}" ${bg ? `style="--w:${bg}"` : ''}><span>${esc(wild ? 'Wild' : cardTitle(c))}</span></i>`;
-    }).join('');
-    const wild = cards.find(c => c.type === 'wild');
-    const act = clickable && wild ? `${on(e => { e.stopPropagation(); moveWild(wild, color); })} role="button" tabindex="0" title="Move your Wild"` : '';
-    const names = cards.map(c => c.type === 'wild' ? 'Wild' : cardTitle(c)).concat(g && g.house ? ['House'] : [], g && g.hotel ? ['Hotel'] : []).join(', ');
-    return `<div class="pb-t ${n ? 'own' : ''} ${full ? 'full' : ''} ${k.dark ? 'dark' : ''} ${clickable && wild ? 'canmove' : ''} ${fresh}" style="--c:${k.hex}" ${act} aria-label="${esc(k.label)}: ${n}/${k.size}${names ? ' (' + esc(names) + ')' : ''}" ${names ? `title="${esc(k.label)}: ${esc(names)}"` : ''}>
-      <div class="pb-h"><span class="pb-n">${esc(SHORT_COLOR[color])}</span><b>${full ? '★' : ''}${n}/${k.size}${extra > 0 ? `<sup>+${extra}</sup>` : ''}</b></div>
-      <div class="pb-s">${slots}</div>
-      ${n ? `<div class="pb-f">${g.house ? '<u>🏠</u>' : ''}${g.hotel ? '<u>🏨</u>' : ''}${wild ? `<u class="pb-w">W${clickable ? '⇄' : ''}</u>` : ''}<em>${rentOf(p, color)}M</em></div>` : ''}
-    </div>`;
-  }).join('');
-  return tiles ? `<div class="pb-g">${tiles}</div>` : '<div class="pb-none">No properties yet</div>';
+const wildBg = c => c.any ? WILD_ANY : `linear-gradient(135deg,${COLORS[c.colors[0]].hex} 50%,${COLORS[c.colors[1]].hex} 50%)`;
+const setCount = (p, color) => `${Math.min(p.sets[color].cards.length, COLORS[color].size)}/${COLORS[color].size}`;
+const setColors = p => ORDER.filter(c => p.sets[c]);
+// A set is one tile: its color, how many it has, the card names, and the rent it earns.
+function setHTML(p, color, { move, hit } = {}) {
+  const g = p.sets[color], k = COLORS[color], full = p.complete.includes(color);
+  const row = c => {
+    const fresh = seen.has(c.id) || firstPaint ? '' : 'fresh', wild = c.type === 'wild', can = move && wild; seenNext.add(c.id); CARDS.set(c.id, c);
+    const bonus = c.action === 'house' ? '+3M' : c.action === 'hotel' ? '+4M' : '';
+    return `<div data-cid="${esc(c.id)}" class="set-r ${fresh} ${hit === c.id ? 'hit' : ''}" ${can ? `${on(() => raise(c, color))} role="button" tabindex="0" aria-label="Move your Wild out of ${esc(k.label)}"` : ''}>${deckArt(c, false)}${wild ? `<i style="background:${wildBg(c)}"></i>` : ''}<span>${esc(wild ? 'Wild' : cardTitle(c))}</span>${can ? '<b>⇄</b>' : bonus ? `<b>${bonus}</b>` : ''}</div>`;
+  };
+  return `<div class="set ${full ? 'full' : ''} ${k.dark ? 'dark' : ''} ${hit === color ? 'hit' : ''}" style="--c:${k.hex}">
+    <div class="set-h"><span>${esc(SHORT_COLOR[color])}</span><b>${setCount(p, color)}</b></div>
+    <div class="set-b">${[...g.cards, g.house, g.hotel].filter(Boolean).map(row).join('')}</div>
+    <div class="set-f"><span>Rent</span><b>${rentOf(p, color)}M</b></div></div>`;
 }
-// Pick 5 or 10 columns, then the richest detail level that fits the space.
-function fitBoards() {
-  // Owned sets only, as small tiles that wrap. Add detail while it still fits,
-  // and give every opponent the same level so the seats read alike.
-  const MODES = ['rich', 'mid', '', 'strip'];
-  const set = (b, m) => { b.classList.remove('rich', 'mid', 'strip'); if (m) b.classList.add(m); };
-  const fits = b => b.scrollHeight <= b.clientHeight + 1;
-  const level = b => { for (let i = 0; i < 3; i++) { set(b, MODES[i]); if (fits(b)) return i; } return 3; };
-  const boards = [...document.querySelectorAll('.t-board')];
-  boards.filter(b => b.classList.contains('modal')).forEach(b => set(b, 'rich'));
-  const seats = boards.filter(b => !b.classList.contains('modal') && !b.classList.contains('mine'));
-  boards.filter(b => b.classList.contains('mine')).forEach(b => set(b, ''));
-  if (innerWidth < 860) { seats.forEach(b => set(b, '')); return; } // phones: compact tiles, the seat grows to fit them
-  const worst = Math.max(0, ...seats.map(level));
-  seats.forEach(b => set(b, MODES[worst]));
+// Rivals on a phone get just the color and the count. Tap the rival for the rest.
+const chipHTML = (p, color) => `<span class="set-chip ${p.complete.includes(color) ? 'full' : ''} ${COLORS[color].dark ? 'dark' : ''}" style="--c:${COLORS[color].hex}" aria-label="${esc(COLORS[color].label)} ${setCount(p, color)}">${setCount(p, color)}</span>`;
+const billsHTML = p => byValue(p.bank).map(([v, same]) => `<span class="bill m${v}">${v}${same.length > 1 ? `<small>×${same.length}</small>` : ''}</span>`).join('');
+const cashHTML = (p, label) => `<div class="cash ${sum(p.bank) ? '' : 'zero'}">${label ? `<small>${label}</small>` : ''}<b>${sum(p.bank)}M</b></div>`;
+// Everything one player has on the table, for the rival and holdings sheets
+function holdings(p) {
+  return `<section class="hold"><div class="hold-h"><b>${esc(p.name)}</b>${lvTag(p.id)}${diffTag(p.id)}<span>★ ${p.complete.length}/3</span><span>${p.handCount} card${p.handCount === 1 ? '' : 's'} in hand</span></div>
+    <div class="sets">${setColors(p).map(c => setHTML(p, c)).join('') || '<div class="t-empty">No properties yet</div>'}</div>
+    <div class="hold-b">${cashHTML(p, 'Bank')}${billsHTML(p)}</div></section>`;
 }
 
-// ---------- screens ----------
+// ---------- drawing ----------
+const PHONE = () => innerWidth < 860, CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const painted = {}; // the HTML each region shows now
+// Draw one region of the screen, but only touch the page when its HTML really changed.
+function paint(el, name, fn) {
+  const was = cur; cur = name; REG[name] = [];
+  const html = fn(), key = html.replace(/ fresh\b/g, ''); cur = was;
+  if (painted[name] === key) return false;
+  painted[name] = key;
+  const keep = [...el.querySelectorAll('[data-keep]')].map(e => [e.scrollTop, e.scrollHeight - e.scrollTop - e.clientHeight < 40]);
+  const f = el.contains(document.activeElement) ? document.activeElement : null, caret = f && f.id === 'chatin' ? f.selectionStart : null;
+  const again = f && (f.id ? '#' + f.id : f.dataset.cid ? `[data-cid="${f.dataset.cid}"]` : f.dataset.h ? `[data-h="${f.dataset.h}"]` : '');
+  el.innerHTML = html;
+  el.querySelectorAll('[data-keep]').forEach((e, i) => { e.scrollTop = e.dataset.keep === 'end' && (!keep[i] || keep[i][1]) ? e.scrollHeight : keep[i] ? keep[i][0] : 0; });
+  const back = again && el.querySelector(again); if (back) { back.focus({ preventScroll: true }); if (caret !== null) try { back.setSelectionRange(caret, caret); } catch { } }
+  return true;
+}
+const REGIONS = ['top', 'seats', 'mid', 'mine', 'dock', 'hand', 'side', 'prompt'];
+let shell = '';
 function render() {
-  cur = 'm'; REG.m = [];
   const app = $('#app');
+  if (!V) {
+    shell = ''; for (const k in painted) delete painted[k];
+    if (pend) lower(true);
+    seenNext = new Set(seen); cur = 'app'; REG.app = [];
+    const ae = document.activeElement, focus = ae && ae.id;
+    app.innerHTML = lobby ? lobbyHTML() : LEARN ? '<div class="home"><div class="logo">DEAL<span>RUSH</span></div><div class="tag">Setting up the table…</div></div>' : homeHTML();
+    cur = 'd'; seen = seenNext; firstPaint = true;
+    if (focus) document.getElementById(focus)?.focus();
+    return;
+  }
+  const mode = SIDE() + (PHONE() ? ' phone' : '');
+  if (shell !== mode) {
+    shell = mode; for (const k in painted) delete painted[k];
+    app.innerHTML = `<div class="t-wrap ${mode}"><div class="tb"><header class="t-top"></header><section class="t-seats"></section><section class="t-mid"></section><section class="t-mine" data-pid="${esc(myId)}"></section><section class="t-hand"><div class="dock"></div><div class="t-held"></div></section></div><aside class="t-side"></aside></div><div class="t-prompt"></div>`;
+  }
   seenNext = new Set(seen);
-  const ae = document.activeElement, keep = ae && ae.id === 'chatin' ? ae.selectionStart : null;
-  const pk = V && V.pending ? V.pending.uid + '-' + V.pending.idx + '-' + V.pending.stage : '', saved = saveScroll();
-  if (pk !== lastPk || V?.pending?.responder !== myId) responseView = 0;
-  app.innerHTML = !lobby ? (LEARN ? '<div class="home"><div class="logo">DEAL<span>RUSH</span></div><div class="tag">Setting up the table…</div></div>' : homeHTML()) : !V ? lobbyHTML() : gameHTML();
-  seen = seenNext; firstPaint = !V;
-  cur = 'd';
-  if (V) effects();
-  const ci = document.getElementById('chatin'); if (ci && keep !== null) { ci.focus(); try { ci.setSelectionRange(keep, keep); } catch { } }
-  restoreScroll(saved, pk);
-  fitAll();
+  if (V.phase !== 'discard') sel.clear();
+  const el = { top: '.t-top', seats: '.t-seats', mid: '.t-mid', mine: '.t-mine', dock: '.dock', hand: '.t-held', side: '.t-side', prompt: '.t-prompt' };
+  let moved = false, tall = false;
+  for (const r of REGIONS) if (paint($(el[r]), r, DRAW[r])) { moved = true; if (r !== 'top' && r !== 'mid' && r !== 'prompt') tall = true; if (r === 'prompt') delete painted.paybar; }
+  if ($('.paybar')) paint($('.paybar'), 'paybar', payBar);
+  seen = seenNext; firstPaint = false; prevGone();
+  pendSync();
+  marks();
+  if (tall) fit();
+  if (moved) zoomSync();
+  app.classList.toggle('busy', !!app.querySelector('.prompt, .ask, .pause'));
+  tick();
+  effects();
   if (LEARN) tutPaint();
 }
-// pick the biggest card size that fits each player's area with no scrolling (tries 1–3 rows of sets)
-function fitBox(box, H, step, max, min) {
-  const stacks = [...box.children].filter(e => e.classList.contains('stack')); if (!stacks.length) return;
-  const ks = stacks.map(e => e.querySelectorAll('.card').length), W = box.clientWidth, gap = 10, n = ks.length;
-  let best = { mw: 0, r: 1 };
-  for (let r = 1; r <= 3; r++) {
-    const cols = Math.ceil(n / r); if (r > 1 && cols === Math.ceil(n / (r - 1))) continue;
-    let units = 0; for (let i = 0; i < n; i += cols) units += 1.45 + step * (Math.max(...ks.slice(i, i + cols)) - 1) + .14;
-    const mw = Math.min((W - gap * (cols - 1)) / cols, (H - 14 * (r - 1)) / units, max);
-    if (mw > best.mw + 2) best = { mw, r };
-  }
-  const mw = Math.max(min, Math.floor(best.mw));
-  box.style.setProperty('--mw', mw + 'px'); box.classList.toggle('tiny', mw < 92);
-  box.style.flexWrap = best.r > 1 ? 'wrap' : 'nowrap';
-  return best.mw;
-}
-function fitAll() {
-  if (!V) return;
-  const small = innerWidth < 860;
-  document.querySelectorAll('.t-sets.fit.mine').forEach(b => {
-    const mine = true;
-    if (small && !mine) { // phones show named set chips for opponents: tighten them if a crowded seat would spill over
-      const seat = b.closest('.t-seat'), ch = seat && seat.querySelector('.t-chips'); if (!ch) return;
-      seat.classList.remove('cols', 'chips', 'dense', 'dense2');
-      const over = () => ch.getBoundingClientRect().bottom > seat.getBoundingClientRect().bottom + 1;
-      if (over()) { seat.classList.add('dense'); if (over()) seat.classList.add('dense2'); }
-      return;
-    }
-    const seat = !mine && b.closest('.t-seat');
-    if (seat) { // roomy -> illustrated card stacks; space pressure -> readable ledger columns; extreme pressure -> named chips
-      seat.classList.remove('cols', 'chips', 'dense', 'dense2');
-      if ((fitBox(b, b.clientHeight - 4, stackStep, 114, 40) || 99) < 55) {
-        seat.classList.add('cols');
-        const cols = seat.querySelector('.t-cols'), overCols = () => cols && cols.getBoundingClientRect().bottom > seat.getBoundingClientRect().bottom - 2;
-        if (overCols()) {
-          seat.classList.add('dense');
-          if (overCols()) {
-            seat.classList.remove('cols', 'dense');
-            seat.classList.add('chips');
-            const ch = seat.querySelector('.t-chips'), overChips = () => ch && ch.getBoundingClientRect().bottom > seat.getBoundingClientRect().bottom - 3;
-            if (overChips()) { seat.classList.add('dense'); if (overChips()) seat.classList.add('dense2'); }
-          }
-        }
-      }
-      return;
-    }
-    const myWrap = b.closest('.t-mysets');
-    if (myWrap) myWrap.classList.remove('cols', 'chips', 'dense');
-    const availH = b.clientHeight - 4;
-    const mw = fitBox(b, availH, stackStep, small ? 96 : 122, 36) || 99;
-    if (myWrap && mw < (small ? 48 : 52)) {
-      if (small && availH < 82) myWrap.classList.add('chips');
-      else {
-        myWrap.classList.add('cols');
-        const cols = myWrap.querySelector('.t-cols');
-        if (cols && (small || cols.scrollHeight > cols.clientHeight + 4)) myWrap.classList.add('dense');
-      }
-    }
+// forget remembered cards that left the screen, so a card coming back to your hand is dealt in again
+function prevGone() { const on = new Set([...document.querySelectorAll('#app [data-cid]')].map(e => e.dataset.cid)); for (const id of seen) if (!on.has(id)) seen.delete(id); }
+// Which cards are picked, raised or blocked is shown with classes, so choosing one never redraws the row.
+function marks() {
+  const pay = V.pending && V.pending.stage === 'pay', up = pend && !pend.from ? pend.card.id : sent;
+  document.querySelectorAll('.t-held .card').forEach(k => {
+    const id = k.dataset.cid; k.classList.toggle('sel', sel.has(id)); k.classList.toggle('up', id === up);
+    if (V.phase === 'discard') k.setAttribute('aria-pressed', sel.has(id)); else k.removeAttribute('aria-pressed');
   });
-  fitBands();
-  fitBoards();
+  if (pay) document.querySelectorAll('.prompt .card').forEach(k => { const x = paySel.has(k.dataset.cid); k.classList.toggle('sel', x); k.setAttribute('aria-pressed', x); });
 }
-function fitBands() {
-  // Group measurements before writes so equally crowded cards share each layout.
-  let bands = [...document.querySelectorAll('.tiny .card .band')];
-  for (const b of bands) b.style.removeProperty('font-size');
-  for (let pass = 0; pass < 12 && bands.length; pass++) {
-    bands = bands.filter(b => b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1);
-    const sizes = bands.map(b => parseFloat(getComputedStyle(b).fontSize));
-    bands = bands.filter((b,i) => {
-      if (sizes[i] <= 6.5) return false;
-      b.style.setProperty('font-size', sizes[i] - .5 + 'px', 'important');
-      return true;
-    });
+// Share the height out: every set stays readable first, then the hand opens up, then the deck grows.
+function fit() {
+  if (!V) return;
+  const tb = $('.tb'), sets = $('.t-mine .sets'); if (!tb) return;
+  const levels = ['', 'slim', 'slim four', 'tight', 'bare'], set = (b, l) => { b.classList.remove('slim', 'four', 'three'); if (l) b.classList.add(...l.split(' ')); };
+  if (!PHONE()) { // laptops: card names wherever they fit
+    const over = b => b.scrollHeight > b.clientHeight + 1, seats = [...document.querySelectorAll('.t-seat .sets')];
+    set(sets, ''); if (over(sets)) set(sets, 'slim');
+    for (const l of ['', 'three', 'slim']) for (const b of seats) if (!l || (over(b) && (l !== 'three' || b.clientWidth > 280))) set(b, l);
+    return;
   }
+  const n = V.hand.length, rows = Math.max(1, Math.ceil(n / 4)), k = Math.max(3, Math.ceil(n / rows)), held = $('.t-held');
+  const cw = Math.min(116, Math.floor((innerWidth - 20 - 6 * (k - 1)) / k)), full = Math.round(cw * 1.45) + 8;
+  let peek = 62, last = 86, pile = 48;
+  tb.classList.remove('tight', 'bare'); sets.style.maxHeight = '';
+  const used = () => $('.t-top').offsetHeight + $('.t-seats').offsetHeight + $('.dock').offsetHeight + $('.t-myhead').offsetHeight + 46;
+  const left = () => tb.clientHeight - used() - (rows - 1) * peek - last - pile * 1.45;
+  let need = 0, room = 0;
+  for (const l of levels) { if (l === 'tight') { tb.classList.add(l); last = 64; pile = 40; } else if (l === 'bare') { tb.classList.add(l); peek = 55; last = 60; pile = 16; } else set(sets, l); need = sets.scrollHeight; room = left(); if (need <= room) break; }
+  if (need > room) sets.style.maxHeight = Math.max(46, room) + 'px'; // a table this full scrolls
+  let spare = Math.max(0, room - need - 6);
+  const grow = (from, to, each) => { const by = Math.min(to - from, spare / each); spare -= by * each; return Math.floor(from + by); };
+  last = grow(last, full, 1); if (rows > 1) peek = grow(peek, full, rows - 1); pile = grow(pile, 84, 1.45);
+  held.style.cssText = `--cw:${cw}px;--peek:${peek}px;--last:${last}px`;
+  $('.t-mid').style.setProperty('--cw', pile + 'px');
 }
 let fitFrame;
-addEventListener('resize', () => { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(fitAll); });
-const SCROLLERS = ['.t-held', '.t-seats', '.t-sets', '.sheet', '.payment-list', '.tlog', '.msgs', '.pickgrid', '.dpanel'];
-function saveScroll() {
-  const out = {};
-  for (const sel of SCROLLERS) out[sel] = [...document.querySelectorAll(sel)].map(e => [e.scrollTop, e.scrollLeft, e.scrollHeight - e.scrollTop - e.clientHeight < 40]);
-  out.pk = lastPk; return out;
-}
-let lastPk = '', responseView = 0;
-function restoreScroll(saved, pk) {
-  const samePrompt = saved.pk === pk; lastPk = pk;
-  if (samePrompt) $('.prompt')?.classList.add('same'); // someone else paid: don't slide your sheet in again
-  for (const sel of SCROLLERS) document.querySelectorAll(sel).forEach((e, i) => {
-    const o = saved[sel] && saved[sel][i];
-    if (e.hasAttribute('data-autoscroll')) { if (!o || o[2]) e.scrollTop = e.scrollHeight; else e.scrollTop = o[0]; return; }
-    if (!o || ((sel === '.sheet' || sel === '.payment-list') && !samePrompt)) return;
-    e.scrollTop = o[0]; e.scrollLeft = o[1];
-  });
-}
+addEventListener('resize', () => { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(() => { if (!V) return; const mode = SIDE() + (PHONE() ? ' phone' : ''); if (shell !== mode) { drawer = null; render(); } else { fit(); if (pend) drawPend(); } }); });
+
 function getName() { const el = $('#name'); const n = (el ? el.value : S.get('dr_name') || '').trim().slice(0, 16) || 'Player'; S.set('dr_name', n); return n; }
 function homeHTML() {
   const fan = [{ type: 'action', action: 'dealbreaker', name: 'Heist', value: 5 }, { type: 'prop', colors: ['darkblue'], name: 'Midnight Bay', value: 4 }, { type: 'money', value: 10 }, { type: 'action', action: 'nope', name: 'Nope!', value: 4 }, { type: 'wild', colors: ['red', 'yellow'], value: 3 }];
@@ -421,28 +355,26 @@ function homeHTML() {
     <button class="btn primary" ${on(joinFromLink)}>Join game</button>
     <button class="btn" ${on(() => { history.replaceState(null, '', location.pathname); location.reload(); })}>Back</button></div></div>`;
   return `<div class="home">${hubBtn()}
-    <button class="btn small dr-social" data-pals>Friends & invites</button>
     <div class="logo">DEAL<span>RUSH</span></div>
     <div class="tag">Collect three sets to win</div>${parkedButton}
-    ${stylePicker()}
-    <button class="btn learn" ${on(() => { location.href = location.pathname + '?mode=learn'; })}>🎓 Learn to play <small>2-minute guided game</small></button>
     ${S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
       <div class="row2"><button class="btn primary" ${on(resumeSaved)}>Rejoin</button>
       <button class="btn" ${on(() => { dropSaved(); render(); toast('Left that game'); })}>Leave that game</button></div></div>` : ''}
     <div class="fan ${fanDealt ? 'instant' : ''}">${(fanDealt = true, fan.map((c, i) => cardHTML(c, '', `style="transform:rotate(${(i - 2) * 9}deg) translateY(${Math.abs(i - 2) * 8}px)"`)).join(''))}</div>
-    <div class="panel"><h3>${nxCard ? "You" : "Your name"}</h3>${nameInput}</div>
-    <div class="panel"><h3>Play vs bots</h3>
-      <div class="sublbl">How many bots</div>
-      <div class="chips">${[1, 2, 3, 4].map(n => `<button class="chipbtn ${n === botCount ? 'on' : ''}" ${on(() => { botCount = n; S.set('dr_bots', n); keepName(render); })}>${n}</button>`).join('')}</div>
-      <div class="sublbl">Bot level</div>
-      <div class="chips">${LEVELS.map(([d, t]) => `<button class="chipbtn lvl ${d === botDiff ? 'on' : ''}" ${on(() => { botDiff = d; S.set('dr_diff', d); keepName(render); })}>${t}</button>`).join('')}</div>
+    <div class="panel"><h3>Play vs bots</h3>${nameInput}
+      <div class="sublbl">Bots</div>
+      <div class="chips">${[1, 2, 3, 4].map(n => `<button class="chipbtn ${n === botCount ? 'on' : ''}" aria-pressed="${n === botCount}" ${on(() => { botCount = n; S.set('dr_bots', n); keepName(render); })}>${n}</button>`).join('')}</div>
+      <div class="sublbl">Level</div>
+      <div class="chips">${LEVELS.map(([d, t]) => `<button class="chipbtn lvl ${d === botDiff ? 'on' : ''}" aria-pressed="${d === botDiff}" ${on(() => { botDiff = d; S.set('dr_diff', d); keepName(render); })}>${t}</button>`).join('')}</div>
       <div class="hint">${{ easy: 'Easy bots play loose and never say Nope!', normal: 'Normal bots play a solid game.', hard: 'Hard bots watch your sets, save Nope! for big moments and go after the leader.' }[botDiff]}</div>
       <button class="btn primary" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: botCount, diff: botDiff, start: true }); })}>Play now</button></div>
+    <button class="btn learn" ${on(() => { location.href = location.pathname + '?mode=learn'; })}>🎓 Learn to play <small>2-minute guided game</small></button>
     <div class="panel"><h3>Play with friends</h3>
       <button class="btn red" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: 0 }); })}>Create a room</button>
       <div class="row"><input id="code" class="txt" maxlength="4" aria-label="Room code" placeholder="CODE" style="text-transform:uppercase;text-align:center;letter-spacing:.2em">
       <button class="btn" ${on(() => { const c = $('#code').value.trim().toUpperCase(); if (c.length === 4) send({ t: 'join', code: c, name: getName() }); else toast('Enter the 4-letter code'); })}>Join</button></div>
-      <div class="hint">Create a room, send the link, and add bots to fill empty seats.</div></div>
+      <button class="btn" data-pals>Friends &amp; invites</button></div>
+    ${stylePicker()}
     <button class="btn" style="background:none;color:var(--muted)" ${on(showRules)}>How to play</button>
   </div>`;
 }
@@ -451,17 +383,17 @@ function lobbyHTML() {
   const host = isHost(), url = location.origin + location.pathname + '?room=' + lobby.code;
   const nb = lobby.members.filter(m => m.bot).length;
   return `<div class="home">${hubBtn()}<div class="logo" style="font-size:34px">DEAL<span style="font-size:40px">RUSH</span></div>
-    ${stylePicker()}
     <div class="panel"><h3>Room code</h3><div class="code">${lobby.code}</div>
       <button class="btn primary" ${on(() => inviteNearby(url))}>📱 Invite someone nearby</button>
       <button class="btn" data-pals>Invite friends</button><button class="btn" ${on(() => shareLink(url))}>Share invite link</button>
       <div class="hint">${esc(url)}</div></div>
-    ${settingsHTML(host)}
     <div class="panel"><h3>Players (${lobby.members.length}/5)</h3>
-      ${lobby.members.map(m => `<div class="member"><span class="dot ${m.online ? '' : 'off'}"></span>${m.card ? `<span class="nx-mini">${face(m.id, '')}</span>` : ''}${m.bot ? '🤖 ' : ''}${esc(m.name)} ${lvTag(m.id)}${m.bot && m.diff ? (host ? `<button class="dtag ${m.diff}" title="Tap to change level" ${on(() => send({ t: 'botDiff', id: m.id, diff: LEVELS[(LEVELS.findIndex(x => x[0] === m.diff) + 1) % 3][0] }))}>${levelName(m.diff)} ▾</button>` : diffTag(m.id)) : ''}${m.id === lobby.host ? ' 👑' : ''}<span class="you">${m.id === myId ? 'you' : host && !m.bot ? `<button class="btn small" ${on(() => send({ t: 'kick', id: m.id }))}>Remove</button>` : ''}</span></div>`).join('')}
+      ${lobby.members.map(m => `<div class="member"><span class="dot ${m.online ? '' : 'off'}"></span>${m.card ? `<span class="nx-mini">${face(m.id)}</span>` : ''}${m.bot ? '🤖 ' : ''}${esc(m.name)} ${lvTag(m.id)}${m.bot && m.diff ? (host ? `<button class="dtag ${m.diff}" title="Tap to change level" ${on(() => send({ t: 'botDiff', id: m.id, diff: LEVELS[(LEVELS.findIndex(x => x[0] === m.diff) + 1) % 3][0] }))}>${levelName(m.diff)} ▾</button>` : diffTag(m.id)) : ''}${m.id === lobby.host ? ' 👑' : ''}<span class="you">${m.id === myId ? 'you' : host && !m.bot ? `<button class="btn small" ${on(() => send({ t: 'kick', id: m.id }))}>Remove</button>` : ''}</span></div>`).join('')}
       ${host ? `<div class="row"><button class="btn small" ${lobby.members.length >= 5 ? 'disabled' : ''} ${on(() => send({ t: 'addBot' }))}>+ Add bot</button><button class="btn small" ${nb ? '' : 'disabled'} ${on(() => send({ t: 'removeBot' }))}>− Remove bot</button></div>
       <button class="btn primary" ${lobby.members.length < 2 ? 'disabled' : ''} ${on(() => send({ t: 'start' }))}>Start game</button>` : `<div class="hint">Waiting for the host to start…</div>`}
     </div>
+    ${settingsHTML(host)}
+    ${stylePicker()}
     <button class="btn" style="background:none;color:var(--muted)" ${on(leave)}>Leave room</button></div>`;
 }
 // In-person invite: a big QR their camera can scan, plus the share sheet (AirDrop on iPhone).
@@ -503,7 +435,7 @@ function leaveOldTable(code) {
   if (!S.get('dr_competitive') && snap && snap.code === old.code) S.set('dr_parked', { session: old, snapshot: snap });
   else send({ t: 'leave', code: old.code, token: old.token });
 }
-function dropSaved() { S.set('dr_competitive',false); try { localStorage.removeItem('dr_snap'); } catch {} const s = S.get('dr_session'); if (s) send({ t: 'leave', code: s.code, token: s.token }); S.set('dr_session', null); }
+function dropSaved() { S.set('dr_competitive',false); snapNew = null; try { localStorage.removeItem('dr_snap'); } catch {} const s = S.get('dr_session'); if (s) send({ t: 'leave', code: s.code, token: s.token }); S.set('dr_session', null); }
 function leave() { dropSaved(); setTimeout(() => { history.replaceState(null, '', location.pathname); location.reload(); }, 300); }
 function soloWithBots() { return lobby && lobby.members.every(m => m.id === myId || (m.bot && !m.auto)); }
 
@@ -511,97 +443,81 @@ const nameOf = id => (V.players.find(p => p.id === id) || { name: '?' }).name;
 function findCard(id) { for (const p of V.players) for (const c of Object.keys(p.sets)) { const x = p.sets[c].cards.find(k => k.id === id); if (x) return x; } return null; }
 const cname = c => !c ? 'a card' : c.type === 'wild' ? `Wild (${COLORS[c.color].label})` : cardTitle(c);
 
-function gameHTML() {
-  const me = V.players.find(p => p.id === myId);
-  const i = V.players.indexOf(me), opps = [...V.players.slice(i + 1), ...V.players.slice(0, i)];
-  const myTurn = V.turn === myId, pd = V.pending, canPlay = myTurn && V.phase === 'play' && !pd;
-  const mode = SIDE(), wide = mode !== 'none';
-  const pips = n => `<span class="t-pips ${n >= 2 ? 'hot' : ''}">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}<b>${n}/3</b></span>`;
-  const plaque = (p, big) => { const v = sum(p.bank); return `<div class="t-cash ${big ? 'big' : ''} ${v ? '' : 'zero'} ${bump(p)}"><span class="lbl">${big ? 'Your bank' : 'Bank'}</span><b>${v}M</b></div>`; };
-  const bills = p => p.bank.length ? `<div class="t-bills">${byValue(p.bank).map(([v, same]) => `<span class="bill m${v}">${v}${same.length > 1 ? `<small>×${same.length}</small>` : ''}</span>`).join('')}</div>` : '';
-  const setsOf = (p, mine) => ORDER.filter(c => p.sets[c]).map(c => stackHTML(p, c, mine && canPlay, true)).join('');
-  const colsOf = (p, mine) => ORDER.filter(c => p.sets[c]).map(c => colSet(p, c, mine && canPlay)).join('');
-
-  // ---- top bar ----
-  let h = `<div class="t-wrap ${mode}"><div class="tb">
-  <header class="t-top">
-    <div class="t-turn ${myTurn ? 'me' : ''}"><span class="t-tn">${myTurn ? 'Your turn' : esc(nameOf(V.turn)) + "'s turn"}</span>${V.phase === 'play' ? `<span class="t-plays">${[0, 1, 2].map(k => `<i class="${k < V.playsLeft ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
-    <div class="t-last" ${on(showLog)}>${esc(logText((V.log[V.log.length - 1] || {}).s || ''))}</div>
-    <div class="t-icons">
-      <button class="t-ic" aria-label="All holdings" title="All players' cards & banks (H)" ${on(showTable)}>👁</button>
-      <button class="t-tog ${panelOn ? 'on' : ''}" role="switch" aria-checked="${panelOn}" aria-label="Chat and turn log" title="Chat & turn log: ${panelOn ? 'on' : 'off'} (C)" ${on(() => setPanel(!panelOn))}><span class="tl">💬</span><span class="sw"><i></i></span>${panelOn ? '' : `<em class="badge ${unread() ? '' : 'hide'}" data-unread>${unread()}</em>`}</button>
-      ${V.winner || LEARN ? '' : `<button class="t-ic hide-s" aria-label="Pause" title="Pause (P)" ${on(() => send({ t: lobby.paused ? 'resume' : 'pause' }))}>${lobby.paused ? '▶' : '⏸'}</button>`}
-      <button class="t-ic hide-s" aria-label="Sound" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); })}>${SFX.muted ? '🔇' : '🔊'}</button>
-      <button class="t-ic" aria-label="Menu" ${on(showMenu)}>☰</button>
-    </div>
-  </header>`;
-
-  // ---- opponents' seats ----
-  h += `<section class="t-seats n${opps.length}" style="--seats:${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.waiting.includes(o.id) ? 'needs' : ''} ${o.complete.length >= 2 ? 'threat' : ''}" data-pid="${o.id}" ${on(() => showPlayer(o))}>
-      <div class="t-head">
-        <div class="t-av">${face(o.id, o.bot ? '🤖' : esc(o.name[0].toUpperCase()))}</div>
-        <div class="t-who"><b><span class="t-nm">${esc(o.name)}</span> ${lvTag(o.id)} ${pips(o.complete.length)}</b><span><span class="t-backs" data-backs>${'<i></i>'.repeat(Math.min(o.handCount, 7))}</span>${o.handCount}<span class="t-ih">&nbsp;in hand</span><span class="t-ih2">&nbsp;cards</span><span class="t-pips2 ${o.complete.length ? 'on' : ''} ${o.complete.length >= 2 ? 'hot' : ''}">★${o.complete.length}/3</span></span></div>
-        <div class="t-bankbox">${plaque(o)}</div>
-      </div>
-      <div class="t-board" data-sets>${boardHTML(o)}</div>
-    </div>`).join('')}</section>`;
-
-  // ---- middle of the table ----
-  let note = '';
-  if (V.phase === 'discard' && myTurn) {
-    const need = V.hand.length - 7;
-    note = `<div class="t-note warn"><span>Too many cards — pick <b>${need}</b> to discard (<span id="discard-count">${sel.size}</span>/${need})</span><button class="btn small" ${sel.size === need ? '' : 'disabled'} ${on(() => { move({ type: 'discard', cards: [...sel] }); sel.clear(); })}>Discard</button></div>`;
-  } else if (pd && V.needs !== myId) {
-    note = `<div class="t-note"><span class="spin"></span>Waiting for <b>${V.waiting.map(id => esc(nameOf(id))).join(', ')}</b> to ${V.waiting.length > 1 || pd.stage === 'pay' || pd.bills ? 'pay' : 'respond'}…</div>`;
-  } else if (canPlay) {
-    note = `<div class="t-note go">Play up to <b>${V.playsLeft}</b> more card${V.playsLeft === 1 ? '' : 's'}</div>`;
-  }
-  const lastMsg = (lobby.chat || []).slice(-1)[0];
-  const ticker = !wide && lastMsg ? `<div class="ticker t-ticker" ${on(() => setPanel(true, 'chat'))}><span>💬</span><b>${esc(lastMsg.name)}</b><span class="tt">${esc(lastMsg.text)}</span><em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em></div>` : '';
-  h += `<section class="t-mid">
-    <div class="t-piles">
-      <div class="t-pile" data-deck>${V.deckCount ? backHTML() : '<div class="t-slot"></div>'}<span>Deck · ${V.deckCount}</span></div>
-      <div class="t-pile" data-discard>${V.discardTop ? cardHTML(V.discardTop) : '<div class="t-slot"></div>'}<span>Discard</span></div>
-      ${clockHTML('t-clock')}
-    </div>
-    <div class="t-midinfo">${note}${ticker}</div>
-  </section>`;
-
-  // ---- my side of the table ----
-  h += `<section class="t-mine" data-pid="${myId}">
-    <div class="t-mybank" data-mine-bank ${on(() => showBank(me))}>${plaque(me, true)}${bills(me)}</div>
-    <div class="t-mysets">
-      <div class="t-label">${lobby && lobby.members.find(x => x.id === myId && x.card) ? `<span class="nx-mini">${face(myId, '')}</span>` : ''}<span class="t-mytitle">Your properties</span> ${pips(me.complete.length)}</div>
-      <div class="t-sets fit mine" data-mine-sets>${setsOf(me, true) || '<div class="t-empty">Play property cards to build sets</div>'}</div>
-      <div class="t-cols mine">${colsOf(me, true) || '<div class="t-empty">Play property cards to build sets</div>'}</div>
-      <div class="t-chips mine"><div class="t-board mine">${boardHTML(me, canPlay)}</div></div>
-    </div>
-  </section>`;
-
-  // ---- my hand ----
-  if (V.phase !== 'discard') sel.clear();
-  const hand = sortHand ? V.hand.slice().sort((a, b) => handRank(a) - handRank(b)) : V.hand;
-  const meM = lobby.members.find(m => m.id === myId), autoBar = meM && meM.auto ? `<div class="autobar">🤖 A bot is playing for you <button class="btn small primary" ${on(() => send({ t: 'reclaim' }))}>Take back control</button></div>` : '';
-  h += `<section class="t-hand">${autoBar}
-    <div class="t-handbar"><span class="t-label">Your hand · ${V.hand.length}</span>
-      <button class="t-btn" ${on(() => { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); })}>${sortHand ? 'Sorted ✓' : 'Sort'}</button>
-      ${canPlay ? `<button class="t-btn primary" ${on(endTurn)}>End turn</button>` : ''}</div>
-    <div class="t-held ${canPlay || (V.phase === 'discard' && myTurn) ? 'live' : ''} ${hand.length >= 7 ? 'rows2' : ''}" style="--n:${Math.max(hand.length, 1)}">${handRows(hand)}</div>
-  </section></div>`;
-  h += (mode === 'two' ? `<aside class="t-side">${chatPanel()}</aside>` : mode === 'one' || mode === 'dock' ? `<aside class="t-side">${tabsPanel()}</aside>` : '') + '</div>' + drawerHTML() + promptHTML(me);
-  return h;
+// ---------- the table, one function per region ----------
+const mine = () => V.players.find(p => p.id === myId);
+const canPlay = () => !!V && V.turn === myId && V.phase === 'play' && !V.pending && !V.winner && !lobby.paused;
+const asked = () => !!V && !V.winner && !!V.pending && V.pending.stage === 'respond' && V.pending.responder === myId;
+const pips = n => `<span class="t-pips ${n >= 2 ? 'hot' : ''}" aria-label="${n} of 3 full sets">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
+function goHome() {
+  if (LEARN) return tutSkip();
+  confirmSheet("Go to Nick's Nexus?", V.winner ? '' : 'Your seat is kept. Open Deal Rush again and tap Rejoin.', 'Go home', () => { location.href = hubUrl(); });
+}
+const DRAW = {
+  // whoever the table is waiting for, and how long they have
+  top() {
+    const me = V.needs === myId, turn = V.turn === V.needs;
+    const text = V.winner ? 'Game over' : V.waiting.length > 1 && !me ? `Waiting for ${V.waiting.length} players` : me ? (turn ? 'Your turn' : 'Your move') : turn ? `${nameOf(V.turn)}'s turn` : `Waiting for ${nameOf(V.needs)}`;
+    return `<button class="t-ic" aria-label="Home" ${on(goHome)}>🏠</button>
+      <div class="t-turn ${me && !V.winner ? 'me' : ''}" role="status"><b>${esc(text)}</b>${V.deadline && !V.winner ? '<span class="t-clock"><span data-clock></span><i data-arc></i></span>' : ''}</div>
+      ${PHONE() || LEARN ? '' : `<button class="t-ic ${panelOn ? 'on' : ''}" aria-label="Chat and turn log" aria-pressed="${panelOn}" title="Chat and turn log (C)" ${on(() => setPanel(!panelOn))}>💬${dotHTML()}</button>`}
+      <button class="t-ic" aria-label="Menu" ${on(showMenu)}>☰${PHONE() ? dotHTML() : ''}</button>`;
+  },
+  seats() {
+    const i = V.players.findIndex(p => p.id === myId), opps = [...V.players.slice(i + 1), ...V.players.slice(0, i)], phone = PHONE();
+    return `<div class="t-ring n${opps.length}">${opps.map(o => `<div class="t-seat ${V.turn === o.id ? 'turn' : ''} ${V.waiting.includes(o.id) && V.turn !== o.id ? 'needs' : ''}" data-pid="${esc(o.id)}" role="button" tabindex="0" aria-label="${esc(o.name)}: ${o.complete.length} of 3 full sets, ${o.handCount} cards, ${sum(o.bank)}M in the bank. See their cards" ${on(() => showPlayer(o))}>
+      <div class="t-head">${face(o.id) ? `<span class="t-av">${face(o.id)}</span>` : ''}<b class="t-nm">${esc(o.name)}</b>
+        <span class="t-stars ${o.complete.length >= 2 ? 'hot' : ''}">★${o.complete.length}</span><span class="t-cards" data-backs><i></i>${o.handCount}</span>${cashHTML(o)}</div>
+      <div class="sets ${phone ? 'chips' : ''}">${setColors(o).map(c => phone ? chipHTML(o, c) : setHTML(o, c)).join('') || '<div class="t-empty">No properties yet</div>'}</div></div>`).join('')}</div>`;
+  },
+  // the deck, what was just played, and what it did
+  mid() {
+    const last = [...V.log].reverse().find(e => e.k !== 'turn');
+    return `<div class="t-pile" data-deck aria-label="${V.deckCount} cards left in the deck">${V.deckCount ? backHTML() : '<div class="t-slot"></div>'}<em>${V.deckCount}</em></div>
+      <div class="t-pile" data-discard aria-label="Discard pile">${V.discardTop ? cardHTML(V.discardTop) : '<div class="t-slot"></div>'}</div>
+      <button class="t-last" aria-label="Turn log" ${on(showLog)}>${last ? esc(logText(last.s)) : 'Collect 3 full sets to win'}</button>`;
+  },
+  mine() {
+    const me = mine(), pd = V.pending, hit = asked() && pd.targets[pd.idx] === myId ? pd.take || pd.color : null, cs = setColors(me);
+    return `<div class="t-myhead" data-mine-bank>${cashHTML(me, 'Bank')}<div class="t-bills">${billsHTML(me)}</div>${pips(me.complete.length)}</div>
+      <div class="sets" data-mine-sets>${cs.map(c => setHTML(me, c, { move: canPlay(), hit })).join('')}${Array.from({ length: Math.max(0, 3 - cs.length) }, (_, i) => `<div class="set ghost"><span>${cs.length || i ? 'New set' : 'Your sets go here'}</span></div>`).join('')}</div>`;
+  },
+  // the one line that says what to do, with the button that does it
+  dock() {
+    const m = lobby.members.find(x => x.id === myId);
+    if (m && m.auto) return `<span>A bot is playing for you</span><button class="btn primary" ${on(() => send({ t: 'reclaim' }))}>Take back control</button>`;
+    if (V.phase === 'discard' && V.turn === myId && !V.winner) {
+      const need = V.hand.length - 7, ready = sel.size === need;
+      return `<span>Pick <b>${need}</b> to discard</span>${pairHTML({ no: ['Clear', () => { sel.clear(); marks(); redock(); }, !sel.size], yes: ['Discard', () => { if (sel.size === need && move({ type: 'discard', cards: [...sel] }) !== false) sel.clear(); }, !ready] })}`;
+    }
+    if (asked()) return askHTML();
+    if (!canPlay()) return '';
+    const n = V.playsLeft, hint = !LEARN && V.hand.length && !S.get('dr_played') && matchMedia('(pointer: coarse)').matches;
+    return `<span class="t-plays">${hint ? 'Swipe a card up to play · ' : ''}<b>${n}</b> ${hint ? 'left' : n === 1 ? 'play left' : 'plays left'}</span><button class="btn primary" ${on(endTurn)}>End turn</button>`;
+  },
+  // phones stack big hands in rows of four, so every card shows its value and name
+  hand() {
+    const hand = sortHand ? sortCards(V.hand) : V.hand, k = PHONE() ? Math.ceil(hand.length / Math.max(1, Math.ceil(hand.length / 4))) : 99, rows = [];
+    for (let i = 0; i < hand.length; i += k) rows.push(hand.slice(i, i + k));
+    const live = canPlay() || asked() || (V.phase === 'discard' && V.turn === myId);
+    return rows.map(r => `<div class="t-row ${live ? 'live' : ''}" style="--n:${r.length}">${r.map(c => cardHTML(c, asked() ? (c.action === 'nope' ? 'pop' : 'off') : '', `${on(() => tapHand(c))} tabindex="0" role="button" aria-label="${esc(handLabel(c))}"`).replace('<div class="inner">', x => x + tipHTML(c))).join('')}</div>`).join('');
+  },
+  side() { return SIDE() === 'one' ? tabsPanel() : drawer ? `<div class="dback" ${on(() => { drawer = false; render(); })}></div><div class="dpanel">${tabsPanel()}</div>` : ''; },
+  prompt() { return promptHTML(); },
+};
+const redock = () => { if (paint($('.dock'), 'dock', DRAW.dock)) fit(); if (LEARN) tutPaint(); };
+// The same two buttons everywhere: put it back on the left, do it on the right.
+function pairHTML({ no, yes }) {
+  return `<div class="pair">${no ? `<button class="rbtn no" aria-label="${esc(no[0])}" title="${esc(no[0])}" ${no[2] ? 'disabled' : ''} ${on(no[1])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : ''}
+    ${yes ? `<button class="rbtn yes" aria-label="${esc(yes[0])}" title="${esc(yes[0])}" ${yes[2] ? 'disabled' : ''} ${on(yes[1])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>` : ''}</div>`;
+}
+// the strip across the top of a hand card on phones: worth, then name
+const nameFor = c => c.type === 'wild' ? 'Wild' : c.type === 'prop' ? cardTitle(c) : c.name;
+function tipHTML(c) {
+  if (c.type === 'money') return '';
+  const two = c.colors && c.colors.length > 1, bg = c.any ? WILD_ANY : two ? wildBg(c) : c.colors ? COLORS[c.colors[0]].hex : (ACT[c.action] || ACT.passgo).a;
+  return `<div class="tip ${!two && c.colors && COLORS[c.colors[0]].dark ? 'dark' : ''}" style="--b:${bg}"><b>${c.value ? c.value + 'M' : 'Any'}</b><span>${esc(nameFor(c))}</span></div>`;
 }
 
-function whoPanel(id, label) {
-  const o = V.players.find(p => p.id === id); if (!o) return '';
-  return `<div class="who"><div class="who-h"><span>${label}</span><b>${o.bot ? '🤖 ' : ''}${esc(o.name)} ${lvTag(o.id)}${diffTag(o.id)}</b>
-    <span class="backs">${'<i></i>'.repeat(Math.min(o.handCount, 8))}<b>${o.handCount}</b></span><span class="cashpill ${sum(o.bank) ? '' : 'zero'}"><small>BANK</small><b>${sum(o.bank)}M</b></span>
-    <span class="stars">${[0, 1, 2].map(k => `<i class="${k < o.complete.length ? 'on' : ''}">★</i>`).join('')}</span></div>
-    <div class="t-board modal">${boardHTML(o)}</div>
-    <div class="osets">${ORDER.filter(c => o.sets[c]).map(c => oppSet(o, c)).join('') || '<span class="nothing" style="font-size:12px">No properties yet</span>'}</div>
-    <div class="obank">${byValue(o.bank).map(([v, same]) => `<span class="coins"><span class="coin m${v}">${v}</span>${same.length > 1 ? `<small>×${same.length}</small>` : ''}</span>`).join('')}</div>
-    ${id === myId ? '' : `<button class="who-more" ${on(() => showPlayer(o))}>See all their cards ›</button>`}</div>`;
-}
 function isHost() { const me = lobby.members.find(m => m.id === myId); return lobby.host === myId || (lobby.hostOffline && me && !me.bot); }
 function scoreHTML() {
   if (!lobby.games) return '';
@@ -612,13 +528,32 @@ function pauseHTML() {
   const p = lobby.paused; if (!p || !V || V.winner) return '';
   return `<div class="pause"><div class="pbox"><div class="pic">⏸</div><h2>Paused</h2><div class="sub">${esc(p.by)} paused the game${p.left ? ` · ${Math.ceil(p.left / 1000)}s left on the clock` : ''}</div>
     <button class="btn primary big" ${on(() => send({ t: 'resume' }))}>▶ Resume</button>
-    <div class="prow"><button class="btn" ${on(showMenu)}>☰ Menu</button>${WIDE() ? "" : `<button class="btn" ${on(() => setPanel(true, "chat"))}>💬 Chat</button>`}</div>
+    <div class="prow"><button class="btn" ${on(showMenu)}>☰ Menu</button>${WIDE() ? '' : `<button class="btn" ${on(openChat)}>💬 Chat</button>`}</div>
     ${scoreHTML()}</div></div>`;
 }
-function promptHTML(me) {
-  if (lobby.paused && !V.winner) return pauseHTML();
-  const pd = V.pending;
+// Someone played a card on you and you hold a Nope!: ask above your hand, with your sets and the table still in view
+function askHTML() {
+  const pd = V.pending, me = mine(), target = pd.targets[pd.idx], actor = esc(nameOf(pd.actor)), counter = myId !== target;
+  const what = pd.kind === 'pay' ? `${actor} wants <b>${pd.amount}M</b>${pd.reason === 'rent' ? ' in rent' : pd.reason === 'party' ? ' for a party' : ''}`
+    : pd.kind === 'sly' ? `${actor} is swiping <b>${esc(cname(findCard(pd.take)))}</b>`
+    : pd.kind === 'forced' ? `${actor} wants your <b>${esc(cname(findCard(pd.take)))}</b> for <b>${esc(cname(findCard(pd.give)))}</b>`
+    : `${actor} is stealing your <b>${COLORS[pd.color].label}</b> set!`;
+  return `<div class="ask"><p>${counter ? `<b>${esc(nameOf(target))}</b> said Nope! Block it with yours?` : what}</p>
+    <div class="ask-b"><button class="btn" ${on(() => move({ type: 'respond', nope: false }))}>${counter ? 'Let it go' : pd.kind === 'pay' ? 'Pay it' : 'Allow it'}</button>
+    <button class="btn primary" ${on(() => move({ type: 'respond', nope: true }))}>Play Nope!</button></div></div>`;
+}
+const payable = me => [...byValue(me.bank).flatMap(([, cs]) => cs), ...setColors(me).flatMap(col => { const g = me.sets[col]; return [...g.cards, g.house, g.hotel].filter(Boolean); })].filter(c => c.value > 0);
+function togglePay(c) { if (!paySel.delete(c.id)) paySel.add(c.id); marks(); paint($('.paybar'), 'paybar', payBar); if (LEARN) tutPaint(); }
+function payBar() {
+  const pd = V.pending, all = payable(mine()), tot = sum(all.filter(c => paySel.has(c.id))), ready = tot >= pd.amount || paySel.size === all.length;
+  return `<div class="pay-t ${ready ? 'ok' : ''}" role="status"><b>${tot}M</b> of ${pd.amount}M${tot > pd.amount ? '<small>No change given</small>' : ''}</div>
+    ${pairHTML({ no: ['Clear', () => { paySel.clear(); marks(); paint($('.paybar'), 'paybar', payBar); }, !paySel.size],
+      yes: [`Pay ${tot}M`, () => ready && move({ type: 'pay', cards: all.filter(c => paySel.has(c.id)).map(c => c.id) }), !ready] })}`;
+}
+function promptHTML() {
   if (V.winner && LEARN) return tutWinHTML();
+  if (lobby.paused && !V.winner) return pauseHTML();
+  const pd = V.pending, me = mine();
   if (V.winner) {
     const host = isHost(), w = V.winner === myId;
     return `<div class="prompt"><div class="sheet winner"><div class="trophy">${w ? '🏆' : '🎲'}</div><h2>${w ? 'You win!' : esc(nameOf(V.winner)) + ' wins!'}</h2>
@@ -626,144 +561,50 @@ function promptHTML(me) {
       ${host ? `<button class="opt primary" ${on(() => send({ t: 'rematch' }))}>Play again</button><button class="opt" ${on(() => send({ t: 'lobby' }))}>Back to lobby</button>` : '<div class="hint">Waiting for the host…</div>'}
       <button class="opt" ${on(leave)}>Leave</button><a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a></div></div></div>`;
   }
-  if (!pd) return '';
-  const actor = nameOf(pd.actor), target = pd.targets[pd.idx];
-  const what = pd.kind === 'pay' ? `wants <b>${pd.amount}M</b> from you${pd.reason === 'rent' ? ' in rent' : pd.reason === 'party' ? ' — party time!' : ''}`
-    : pd.kind === 'sly' ? `is swiping <b>${esc(cname(findCard(pd.take)))}</b> from you`
-    : pd.kind === 'forced' ? `wants to swap your <b>${esc(cname(findCard(pd.take)))}</b> for their <b>${esc(cname(findCard(pd.give)))}</b>`
-    : `is pulling a <b>Heist</b> on your <b>${COLORS[pd.color].label}</b> set!`;
-  if (pd.stage === 'respond' && pd.responder === myId) {
-    const counter = myId !== target;
-    const nope = V.hand.find(c => c.action === 'nope');
-    return `<div class="prompt"><div class="sheet">${clockHTML('insheet')}<h2>${counter ? `${esc(nameOf(target))} said Nope!` : `${esc(actor)} ${what}`}</h2>
-      <div class="sub">${counter ? 'Play your own Nope! to push your action through?' : 'You have a Nope! card. Use it?'}</div>
-      <div class="stabs" role="group" aria-label="Review cards">${['Action', 'My hand', 'My holdings'].map((label, i) =>
-        `<button class="${responseView === i ? 'on' : ''}" aria-pressed="${responseView === i}" ${on(() => {
-          responseView = i;
-          render();
-          $('.response-cards').previousElementSibling.children[i].focus({ preventScroll: true });
-        })}>${label}</button>`).join('')}</div>
-      <div class="response-cards">${responseView === 1
-        ? `<div class="pickgrid">${sortCards(V.hand).map(c => cardHTML(c)).join('')}</div>`
-        : responseView === 2
-          ? whoPanel(myId, 'Your holdings')
-          : whoPanel(counter ? target : pd.actor, counter ? 'Blocking you' : 'Coming for you') +
-            `<div class="big" style="--cw:120px">${cardHTML(nope)}</div>`}</div>
-      <div class="opts"><button class="opt primary" ${on(() => move({ type: 'respond', nope: true }))}>Play Nope!</button>
-      <button class="opt" ${on(() => move({ type: 'respond', nope: false }))}>${counter ? 'Let it go' : 'Accept'}</button></div></div></div>`;
-  }
-  if (pd.stage === 'pay' && target === myId) {
-    const key = pd.uid + '-' + pd.idx; if (key !== payKey) { payKey = key; paySel = new Set(); }
-    const groups = [];
-    const bankPay = sortPayCards(me.bank.filter(c => c.value > 0));
-    if (bankPay.length) groups.push(['Bank', bankPay]);
-    for (const col of ORDER) if (me.sets[col]) {
-      const g = me.sets[col];
-      const setPay = sortPayCards([...g.cards, g.house, g.hotel].filter(c => c && c.value > 0));
-      if (setPay.length) groups.push([COLORS[col].label + (me.complete.includes(col) ? ' ★' : ''), setPay]);
-    }
-    const pay = groups.flatMap(([, cs]) => cs);
-    let tot = sum(pay.filter(c => paySel.has(c.id)));
-    const ready = () => tot >= pd.amount || paySel.size === pay.length;
-    function syncPayUI() {
-      const need = pd.amount - tot;
-      const amt = $('.payment .pay-amt'), rem = $('.payment .pay-remain'), clr = $('.payment .pay-clear');
-      const totalWrap = $('.payment .paytotal'), button = $('.payment .opts .primary');
-      if (amt) amt.textContent = tot + 'M / ' + pd.amount + 'M';
-      if (rem) { rem.textContent = ready() ? (need <= 0 ? 'Ready ✓' : 'All in ✓') : need + 'M more'; rem.classList.toggle('ok', ready()); }
-      if (totalWrap) totalWrap.classList.toggle('ok', ready());
-      if (clr) clr.hidden = paySel.size === 0;
-      if (button) { button.disabled = !ready(); button.textContent = 'Pay ' + tot + 'M'; }
-      if (LEARN) tutPaint();
-    }
-    function togglePayment(c, el) {
-      if (paySel.delete(c.id)) tot -= c.value;
-      else { paySel.add(c.id); tot += c.value; }
-      el.classList.toggle('sel', paySel.has(c.id));
-      syncPayUI();
-    }
-    function clearPayment() {
-      paySel.clear(); tot = 0;
-      document.querySelectorAll('.payment .pickgrid .card.sel').forEach(el => el.classList.remove('sel'));
-      syncPayUI();
-    }
-    const payCard = c => cardHTML(c, paySel.has(c.id) ? 'sel' : '', on(e => togglePayment(c, e.target.closest('.card'))));
-    const need = pd.amount - tot;
-    const isOk = ready();
-    return `<div class="prompt"><div class="sheet payment"><div class="pay-head">${clockHTML('insheet')}<h2>${esc(actor)} ${what}</h2><div class="sub">Tap cards to pay · No change given</div></div>
-      <div class="payment-list">
-      ${groups.map(([g, cs]) => `<div class="pgroup"><h4><span>${esc(g)}</span><b>${sum(cs)}M</b></h4>${g === 'Bank' ? valueGroups(cs, payCard) : `<div class="pickgrid">${cs.map(payCard).join('')}</div>`}</div>`).join('')}
-      </div>
-      <div class="paybar">
-        <div class="paybar-top">
-          <div class="paytotal ${isOk ? 'ok' : ''}"><span class="pay-amt">${tot}M / ${pd.amount}M</span></div>
-          <span class="pay-remain ${isOk ? 'ok' : ''}">${isOk ? (need <= 0 ? 'Ready ✓' : 'All in ✓') : need + 'M more'}</span>
-          <button type="button" class="pay-clear" ${paySel.size ? '' : 'hidden'} ${on(clearPayment)}>Clear</button>
-        </div>
-        <div class="opts"><button class="opt primary" ${isOk ? '' : 'disabled'} ${on(() => ready() && move({ type: 'pay', cards: [...paySel].filter(id => pay.some(c => c.id === id)) }))}>Pay ${tot}M</button></div>
-      </div></div></div>`;
-  }
-  return '';
+  if (!pd || pd.stage !== 'pay' || pd.targets[pd.idx] !== myId) return '';
+  const key = pd.uid + '-' + pd.idx; if (key !== payKey) { payKey = key; paySel = new Set(); }
+  const cards = payable(me), bank = new Set(me.bank.map(c => c.id)), full = new Set(me.complete.flatMap(col => me.sets[col].cards.map(c => c.id)));
+  const card = c => cardHTML(c, full.has(c.id) ? 'inset' : '', on(() => togglePay(c)) + ' tabindex="0" role="button"');
+  const group = (title, cs) => cs.length ? `<h3>${title}</h3><div class="pickgrid">${cs.map(card).join('')}</div>` : '';
+  return `<div class="prompt pay"><div class="sheet"><h2>Pay ${esc(nameOf(pd.actor))} ${pd.amount}M${pd.reason === 'rent' ? ' rent' : pd.reason === 'party' ? ' for the party' : ''}</h2>
+    <div class="pay-l" data-keep>${group('Bank', cards.filter(c => bank.has(c.id)))}${group('Properties', cards.filter(c => !bank.has(c.id)))}</div>
+    <div class="paybar"></div></div></div>`;
 }
 
-// ---------- modals ----------
+// ---------- sheets ----------
 function openModal(fn) {
+  if (pend) lower(true);
   cur = 'd'; REG.d = [];
-  const m = $('#modal'); m.innerHTML = `<div class="backdrop" ${on(closeModal)}></div><div class="sheet">${fn()}</div>`; m.classList.add('open');
-  requestAnimationFrame(fitBoards);
+  const m = $('#modal'); m.innerHTML = `<div class="backdrop" ${on(closeModal)}></div><div class="sheet" role="dialog" aria-modal="true">${fn()}</div>`; m.classList.add('open');
 }
 function closeModal() { const m = $('#modal'); m.classList.remove('open'); m.innerHTML = ''; }
-function sheet(title, sub, big, opts) {
-  const grid = opts.length >= 4 && opts.every(o => o.sw) ? ' grid2' : '';
-  openModal(() => `<h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}${big ? `<div class="big">${big}</div>` : ''}
-    <div class="opts${grid}">${opts.map(o => `<button class="opt ${o.primary ? 'primary' : ''}" ${on(() => { closeModal(); o.fn(); })}>${o.sw ? `<span class="sw" style="background:${o.sw}"></span>` : ''}${o.label}${o.r ? `<span class="r">${o.r}</span>` : ''}</button>`).join('')}
-    <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Cancel</button></div>`);
+const doneBtn = (label = 'Close') => `<button class="opt plain" ${on(closeModal)}>${label}</button>`;
+function confirmSheet(title, sub, label, fn) { // title and sub are plain text
+  openModal(() => `<h2>${esc(title)}</h2>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}<div class="opts"><button class="opt primary" ${on(() => { closeModal(); fn(); })}>${esc(label)}</button>${doneBtn('Cancel')}</div>`);
 }
-function showBank(p) {
-  openModal(() => `<h2>Your bank · ${sum(p.bank)}M</h2><div style="margin-top:12px">${p.bank.length ? valueGroups(p.bank, c => cardHTML(c)) : '<div class="hint">Nothing here.</div>'}</div>
-    <div class="opts" style="margin-top:14px"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`);
-}
-function smallBills() { return innerWidth < 860 ? 4 : (V && V.players.length >= 5 ? 4 : 6); }
-function showPlayer(o) {
-  openModal(() => `<h2>${o.bot ? '🤖 ' : ''}${esc(o.name)}</h2><div class="sub">${o.handCount} cards in hand · ${o.complete.length}/3 full sets · ${sum(o.bank)}M bank</div>
-    ${whoPanel(o.id, o.complete.length >= 2 ? '⚠️ 1 set from winning' : `${o.complete.length}/3 sets`).replace(/<button class="who-more"[\s\S]*?<\/button>/, '')}
-    <div class="pgroup"><h4>Full cards</h4><div class="sets" style="--mw:74px">${ORDER.filter(c => o.sets[c]).map(c => stackHTML(o, c, false)).join('') || '<div class="hint">None yet</div>'}</div></div>
-    <div class="pgroup"><h4>Bank · ${sum(o.bank)}M</h4><div class="small-cards">${o.bank.length ? valueGroups(o.bank, c => cardHTML(c)) : '<div class="hint">Empty</div>'}</div></div>
-    <div class="opts"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`);
-}
+function showPlayer(o) { openModal(() => holdings(o) + `<div class="opts">${doneBtn()}</div>`); }
 function showTable() {
   if (!V) return;
-  const me = V.players.find(p => p.id === myId), i = V.players.indexOf(me);
-  const ordered = [...V.players.slice(i + 1), ...V.players.slice(0, i), me].filter(Boolean);
-  openModal(() => `<h2>Table holdings</h2><div class="sub">Every player's sets, properties, buildings &amp; bank bills</div>
-    <div class="table-overview">${ordered.map(p => whoPanel(p.id, p.id === myId ? 'You' : p.complete.length >= 2 ? '⚠️ 2/3 sets' : V.turn === p.id ? 'Active turn' : `${p.complete.length}/3 sets`)).join('')}</div>
-    <div class="opts" style="margin-top:10px"><button class="opt primary" style="justify-content:center" ${on(closeModal)}>Back to table</button></div>`);
+  const i = V.players.findIndex(p => p.id === myId);
+  openModal(() => `<h2>Everyone's cards</h2>${[...V.players.slice(i + 1), ...V.players.slice(0, i + 1)].map(holdings).join('')}<div class="opts">${doneBtn()}</div>`);
 }
-function showLog() { openModal(() => `<h2>Turn log</h2><div class="tlog full">${logHTML(V.log, false)}</div><div class="opts" style="margin-top:12px"><button class="opt" style="justify-content:center" ${on(closeModal)}>Close</button></div>`); }
+function showLog() { openModal(() => `<h2>Turn log</h2><div class="tlog">${logHTML(V.log)}</div><div class="opts">${doneBtn()}</div>`); const s = $('#modal .sheet'); s.scrollTop = s.scrollHeight; }
 function showRules() {
-  openModal(() => `<h2>How to play</h2><div class="sub" style="line-height:1.55;color:#dfeee8">
-    <b>Goal:</b> be first to collect <b>3 complete property sets</b> of different colors.<br><br>
-    <b>Your turn:</b> draw 2 cards (5 if your hand is empty), then play up to <b>3 cards</b>:<br>
-    • Put money or action cards in your <b>bank</b><br>• Lay down <b>properties</b><br>• Play <b>actions</b> (Rent, Heist, Swipe…)<br><br>
-    End with 7 or fewer cards in hand.<br><br>
-    <b>Paying:</b> pay from your bank or properties. No change is given. If you can't cover it, you pay everything you have.<br><br>
-    <b>Nope!</b> cancels an action against you, and can be countered by another Nope!<br><br>
-    <b>Wilds:</b> tap a wild in your sets on your turn to move it (free).</div>
-    <div class="opts"><button class="opt primary" style="justify-content:center" ${on(closeModal)}>Got it</button></div>`);
-}
-function pick(title, sub, groups, cb) { // groups: [{label, cards:[{card, data}]}]
-  openModal(() => `<h2>${title}</h2><div class="sub">${sub}</div>${groups.map(g => `<div class="pgroup"><h4>${esc(g.label)}</h4><div class="pickgrid">${g.cards.slice().sort((a, b) => handRank(a.card) - handRank(b.card)).map(x => cardHTML(x.card, '', on(() => { closeModal(); cb(x.data); }))).join('')}</div></div>`).join('') || '<div class="hint">Nothing to pick.</div>'}
-    <div class="opts"><button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Cancel</button></div>`);
+  openModal(() => `<h2>How to play</h2><div class="rules">
+    <p><b>Goal:</b> be first to collect <b>3 complete property sets</b> of different colors.</p>
+    <p><b>Your turn:</b> draw 2 cards (5 if your hand is empty), then play up to <b>3 cards</b>. Swipe a card up (or tap it), then press the green check.</p>
+    <ul><li>Put money or action cards in your <b>bank</b></li><li>Lay down <b>properties</b></li><li>Play <b>actions</b> (Rent, Heist, Swipe…)</li></ul>
+    <p>End with 7 or fewer cards in hand.</p>
+    <p><b>Paying:</b> pay from your bank or properties. No change is given. If you can't cover it, you pay everything you have.</p>
+    <p><b>Nope!</b> cancels an action against you, and can be countered by another Nope!</p>
+    <p><b>Wilds:</b> tap a wild in your sets on your turn to move it (free).</p></div>
+    <div class="opts">${doneBtn('Got it')}</div>`);
 }
 
-// ---------- playing cards ----------
-// big hands split into two rows (phones stack them; wide screens lay them out in one line)
-function handRows(hand) {
-  const card = c => cardHTML(c, sel.has(c.id) ? 'sel' : '', `${on(e => tapHand(c, e.target.closest('.card')))} tabindex="0" role="button" aria-label="${esc(handLabel(c))}"`);
-  if (hand.length < 7) return hand.map(card).join('');
-  const k = Math.ceil(hand.length / 2), rows = [hand.slice(0, k), hand.slice(k)];
-  return rows.map(r => `<div class="t-row" style="--k:${r.length}">${r.map(card).join('')}</div>`).join('');
-}
+// ---------- playing cards: raise one, choose, then press the check ----------
+// Nothing reaches the game until the check is pressed. `pend` is the raised card and the choices made so far;
+// it lives outside the table's HTML, so a redraw underneath never disturbs it.
+let pend = null, sent = null;
 function handLabel(c) {
   if (c.type === 'money') return `${c.value}M cash`;
   const title = cardTitle(c);
@@ -771,101 +612,171 @@ function handLabel(c) {
   const kind = c.type === 'prop' ? ', property' : title !== c.name ? ` (${c.name})` : '';
   return `${title}${kind}, worth ${c.value || 0}M`;
 }
-function tapHand(c, card) {
-  const myTurn = V.turn === myId;
-  if (V.phase === 'discard' && myTurn) {
-    const need = V.hand.length - 7;
-    if (!sel.delete(c.id) && sel.size < need) sel.add(c.id);
-    card.classList.toggle('sel', sel.has(c.id));
-    $('#discard-count').textContent = sel.size;
-    $('.t-note.warn button').disabled = sel.size !== need;
-    return;
-  }
-  const big = cardHTML(c);
-  if (!myTurn || V.pending || V.phase !== 'play') return sheet(cname(c) === 'Wild' ? 'Wild card' : esc(c.type === 'money' ? c.value + 'M' : cardTitle(c)), "It's not your turn to play.", big, []);
-  const opts = [];
-  const bank = { label: `Put in bank`, r: `${c.value}M`, fn: () => move({ type: 'bank', card: c.id }) };
-  if (c.type === 'money') opts.push({ ...bank, primary: true });
-  else if (c.type === 'prop') opts.push({ label: 'Play property', primary: true, sw: COLORS[c.colors[0]].hex, fn: () => move({ type: 'prop', card: c.id, color: c.colors[0] }) });
-  else if (c.type === 'wild') {
-    const me = V.players.find(p => p.id === myId);
-    c.colors.forEach(col => {
-      const owned = me && me.sets[col] ? me.sets[col].cards.length : 0;
-      opts.push({
-        label: `Play as ${COLORS[col].label}`,
-        sw: COLORS[col].hex,
-        r: owned ? `${owned}/${COLORS[col].size}` : undefined,
-        fn: () => move({ type: 'prop', card: c.id, color: col })
-      });
-    });
-  }
-  else if (c.type === 'rent') { opts.push({ label: 'Charge rent', primary: true, fn: () => playRent(c) }); opts.push(bank); }
-  else if (c.action === 'nope' || c.action === 'doublerent') { opts.push({ ...bank, primary: true }); }
-  else { opts.push({ label: `Play ${esc(cardTitle(c))}`, primary: true, fn: () => playAction(c) }); opts.push(bank); }
-  const sub = c.action === 'nope' ? 'Kept in hand, it auto-prompts when someone targets you. Or bank it.' : c.action === 'doublerent' ? 'Use it from the Rent card menu, or bank it.' : `${V.playsLeft} play${V.playsLeft === 1 ? '' : 's'} left this turn`;
-  sheet(c.type === 'money' ? `${c.value}M` : c.type === 'wild' ? 'Wild property' : esc(cardTitle(c)), sub, big, opts);
+function tapHand(c) {
+  if (V.phase !== 'discard' || V.turn !== myId) return raise(c);
+  if (!sel.delete(c.id) && sel.size < V.hand.length - 7) sel.add(c.id);
+  marks(); redock();
 }
-function others() { return V.players.filter(p => p.id !== myId); }
-function choosePlayer(title, cb) {
-  sheet(title, '', '', others().map(o => ({ label: `${o.bot ? '🤖 ' : ''}${esc(o.name)}`, r: `💰 ${sum(o.bank)}M · ${Object.values(o.sets).reduce((s, g) => s + g.cards.length, 0)} props`, fn: () => cb(o) })));
-}
-function playAction(c) {
-  const me = V.players.find(p => p.id === myId), id = c.id;
-  switch (c.action) {
-    case 'passgo': case 'birthday': return move({ type: 'play', card: id });
-    case 'debt': return choosePlayer('Collect 5M from…', o => move({ type: 'play', card: id, target: o.id }));
-    case 'sly': case 'forced': {
-      const groups = others().map(o => ({ label: o.name, cards: ORDER.filter(col => o.sets[col] && !o.complete.includes(col)).flatMap(col => o.sets[col].cards.map(card => ({ card, data: { o, card } }))) })).filter(g => g.cards.length);
-      if (!groups.length) return toast('No properties available to take');
-      return pick(c.action === 'sly' ? 'Swipe which property?' : 'Take which property?', 'Properties in full sets are protected.', groups, ({ o, card }) => {
-        if (c.action === 'sly') return move({ type: 'play', card: id, target: o.id, take: card.id });
-        const mine = ORDER.filter(col => me.sets[col]).map(col => ({ label: COLORS[col].label, cards: me.sets[col].cards.map(k => ({ card: k, data: k })) }));
-        if (!mine.length) return toast("You don't have a property to give");
-        pick('Give which of yours?', `In exchange for ${esc(cname(card))}`, mine, give => move({ type: 'play', card: id, target: o.id, take: card.id, give: give.id }));
-      });
-    }
-    case 'dealbreaker': {
-      const opts = []; others().forEach(o => o.complete.forEach(col => opts.push({ label: `${esc(o.name)}'s ${COLORS[col].label} set`, sw: COLORS[col].hex, fn: () => move({ type: 'play', card: id, target: o.id, color: col }) })));
-      if (!opts.length) return toast('Nobody has a complete set yet');
-      return sheet('Heist which set?', 'Steal a complete set, buildings included.', '', opts);
-    }
-    case 'house': case 'hotel': {
-      const ok = me.complete.filter(col => col !== 'rail' && col !== 'utility' && (c.action === 'house' ? !me.sets[col].house : me.sets[col].house && !me.sets[col].hotel));
-      if (!ok.length) return toast(c.action === 'house' ? 'Needs a complete set (not railroad/utility)' : 'Needs a complete set with a House');
-      if (ok.length === 1) return move({ type: 'play', card: id, color: ok[0] });
-      return sheet(`Build ${esc(cardTitle(c))} on…`, '', '', ok.map(col => ({ label: COLORS[col].label, sw: COLORS[col].hex, fn: () => move({ type: 'play', card: id, color: col }) })));
-    }
-  }
-}
+const others = () => V.players.filter(p => p.id !== myId);
 function rentOf(p, col) {
   const g = p.sets[col]; if (!g || !g.cards.length) return 0; const k = COLORS[col];
   let r = k.rent[Math.min(g.cards.length, k.size) - 1]; if (p.complete.includes(col)) { if (g.house) r += 3; if (g.hotel) r += 4; } return r;
 }
-function playRent(c) {
-  const me = V.players.find(p => p.id === myId);
-  const cols = c.colors.filter(col => rentOf(me, col) > 0).sort((a, b) => rentOf(me, b) - rentOf(me, a) || ORDER.indexOf(a) - ORDER.indexOf(b));
-  if (!cols.length) return toast("You don't own any properties of these colors");
-  const dbl = V.hand.find(x => x.action === 'doublerent') && V.playsLeft >= 2 ? V.hand.find(x => x.action === 'doublerent') : null;
-  const fire = (col, target) => {
-    const amt = rentOf(me, col), base = { type: 'play', card: c.id, color: col, target };
-    if (!dbl) return move(base);
-    sheet(`Charge ${amt}M rent`, 'You have a Double Up card (uses 1 extra play).', '', [
-      { label: `Double it: ${amt * 2}M`, primary: true, fn: () => move({ ...base, double: dbl.id }) },
-      { label: `Just ${amt}M`, fn: () => move(base) }]);
+// What the raised card can do right now: the choices to offer, a line saying what will happen, and the move (null until every choice is made).
+function plan() {
+  const c = pend.card, me = mine(), r = { groups: [], say: '', move: null, verb: '' }, id = c.id;
+  const chips = (key, items, best) => { // keep a choice that is still possible, else fall back to the sensible one
+    if (!items.some(x => x.v === pend[key] && !x.off)) pend[key] = items.length === 1 ? items[0].v : best ?? null;
+    if (items.length > 1) r.groups.push({ key, items });
+    return pend[key];
   };
-  const afterColor = col => c.any ? choosePlayer(`Who pays ${rentOf(me, col)}M?`, o => fire(col, o.id)) : fire(col);
-  if (cols.length === 1) return afterColor(cols[0]);
-  const maxRent = rentOf(me, cols[0]);
-  const singleBest = cols.filter(x => rentOf(me, x) === maxRent).length === 1;
-  sheet('Charge rent for…', c.any ? 'One player pays.' : 'Every other player pays.', '', cols.map(col => {
-    const r = rentOf(me, col);
-    const isBest = r === maxRent;
-    return { label: COLORS[col].label, primary: isBest, sw: COLORS[col].hex, r: isBest && singleBest ? `${r}M · Best` : `${r}M`, fn: () => afterColor(col) };
-  }));
+  const done = (say, move, verb) => Object.assign(r, { say, move, verb });
+  const colorChips = (cols, right, best) => chips('color', cols.map(col => ({ v: col, sw: COLORS[col].hex, label: cols.length > 4 ? SHORT_COLOR[col] : COLORS[col].label, r: right(col) })), best);
+  const who = title => chips('target', others().map(o => ({ v: o.id, label: o.name, r: `${sum(o.bank)}M` }))) ? nameOf(pend.target) : (r.say = title, '');
+  const lay = col => { const k = COLORS[col], n = Math.min(k.size, (me.sets[col] ? me.sets[col].cards.length : 0) + 1); return n === k.size && !me.complete.includes(col) ? `Completes your ${k.label} set` : `${k.label} set: ${n} of ${k.size}`; };
+
+  if (pend.from) { // a wild already on the table: moving it is free
+    if (!canPlay()) return r;
+    const col = colorChips(c.colors.filter(x => x !== pend.from), x => me.sets[x] ? setCount(me, x) : '');
+    return col ? done(`Move it to ${COLORS[col].label}. Free, uses no play.`, { type: 'move', card: id, color: col }, 'Move Wild') : done('Move it to which color?', null, 'Move Wild');
+  }
+  if (asked()) return c.action === 'nope' ? done('Cancel what was played on you', { type: 'respond', nope: true }, 'Play Nope!') : done('Answer first, then play this on your turn', null);
+  if (!canPlay()) return done(V.turn === myId ? 'You can play this in a moment' : 'You can play this on your turn', null);
+  if (c.type === 'prop') return done(lay(c.colors[0]), { type: 'prop', card: id, color: c.colors[0] }, `Play ${nameFor(c)}`);
+  if (c.type === 'wild') {
+    const has = c.colors.filter(col => me.sets[col] && !me.complete.includes(col)).sort((a, b) => (COLORS[a].size - me.sets[a].cards.length) - (COLORS[b].size - me.sets[b].cards.length));
+    const col = colorChips(c.colors, x => me.sets[x] ? setCount(me, x) : '', has[0]);
+    return col ? done(lay(col), { type: 'prop', card: id, color: col }, `Play Wild as ${COLORS[col].label}`) : done('Play it as which color?', null, 'Play Wild');
+  }
+  const bank = say => done(say || `Adds ${c.value}M to your bank`, { type: 'bank', card: id }, `Bank ${c.value}M`);
+  if (c.type === 'money') return bank();
+  if (c.action === 'nope') return bank(`Keep it to block a card, or bank it for ${c.value}M`);
+  if (c.action === 'doublerent') return bank(`Keep it for a Rent card, or bank it for ${c.value}M`);
+
+  // actions can be played or banked; `no` says why playing isn't possible
+  const rents = c.type === 'rent' ? c.colors.filter(col => rentOf(me, col) > 0).sort((a, b) => rentOf(me, b) - rentOf(me, a) || ORDER.indexOf(a) - ORDER.indexOf(b)) : [];
+  const loose = c.action === 'sly' || c.action === 'forced' ? others().map(o => ({ o, cards: setColors(o).filter(col => !o.complete.includes(col)).flatMap(col => o.sets[col].cards) })).filter(x => x.cards.length) : [];
+  const heists = c.action === 'dealbreaker' ? others().flatMap(o => o.complete.map(col => ({ v: o.id + ':' + col, o, col }))) : [];
+  const lots = c.action === 'house' || c.action === 'hotel' ? me.complete.filter(col => col !== 'rail' && col !== 'utility' && (c.action === 'house' ? !me.sets[col].house : me.sets[col].house && !me.sets[col].hotel)).sort((a, b) => rentOf(me, b) - rentOf(me, a)) : [];
+  const no = c.type === 'rent' ? !rents.length && 'You own none of these colors yet'
+    : c.action === 'sly' || c.action === 'forced' ? !loose.length ? 'Nobody has a loose property to take' : c.action === 'forced' && !setColors(me).some(col => me.sets[col].cards.length) && 'You have no property to give'
+    : c.action === 'dealbreaker' ? !heists.length && 'Nobody has a full set yet'
+    : lots.length || (c.action !== 'house' && c.action !== 'hotel') ? '' : c.action === 'house' ? 'Needs a full set (not Railroad or Utility)' : 'Needs a full set with a House';
+  chips('how', [{ v: 'play', label: 'Play it', off: !!no }, { v: 'bank', label: 'Bank it', r: `${c.value}M` }], no ? 'bank' : 'play');
+  if (pend.how === 'bank') return bank(no ? `${no}. Bank it for ${c.value}M?` : '');
+  const verb = `Play ${nameFor(c)}`, base = { type: 'play', card: id };
+  if (c.type === 'rent') {
+    const col = colorChips(rents, x => `${rentOf(me, x)}M`, rents[0]), dbl = V.playsLeft >= 2 && V.hand.find(x => x.action === 'doublerent');
+    const to = c.any ? who('Who pays?') : 'Everyone';
+    if (dbl) r.groups.push({ key: 'double', toggle: true, items: [{ v: true, label: dbl.name, r: '×2 rent' }] }); else pend.double = false;
+    const amt = rentOf(me, col) * (pend.double ? 2 : 1);
+    return done(to ? `${to} pays you ${amt}M for ${COLORS[col].label}${pend.double ? ' (2 plays)' : ''}` : `Who pays you ${amt}M?`, to ? { ...base, color: col, target: c.any ? pend.target : undefined, double: pend.double ? dbl.id : undefined } : null, 'Charge rent');
+  }
+  switch (c.action) {
+    case 'passgo': return done('Draw 2 more cards', base, verb);
+    case 'birthday': return done('Everyone pays you 2M', base, verb);
+    case 'debt': { const to = who('Who pays you 5M?'); return done(to ? `${to} pays you 5M` : r.say, to ? { ...base, target: pend.target } : null, verb); }
+    case 'sly': case 'forced': {
+      const all = loose.flatMap(x => x.cards.map(card => ({ card, o: x.o })));
+      const got = all.find(x => x.card.id === pend.take) || (all.length === 1 ? all[0] : null); pend.take = got ? got.card.id : null;
+      loose.forEach(x => r.groups.push({ key: 'take', title: x.o.name, items: x.cards.map(card => ({ v: card.id, card })) }));
+      if (c.action === 'sly') return done(got ? `Take ${cname(got.card)} from ${got.o.name}` : 'Tap the card you want', got ? { ...base, target: got.o.id, take: got.card.id } : null, verb);
+      const own = setColors(me).flatMap(col => me.sets[col].cards), give = own.find(x => x.id === pend.give) || (own.length === 1 ? own[0] : null); pend.give = give ? give.id : null;
+      r.groups.push({ key: 'give', title: 'You give', items: own.map(card => ({ v: card.id, card })) });
+      return done(!got ? 'Tap the card you want' : !give ? `Take ${cname(got.card)}. What do you give?` : `Take ${cname(got.card)}, give ${cname(give)}`, got && give ? { ...base, target: got.o.id, take: got.card.id, give: give.id } : null, verb);
+    }
+    case 'dealbreaker': {
+      const got = heists.find(x => x.v === pend.take) || (heists.length === 1 ? heists[0] : null); pend.take = got ? got.v : null;
+      others().filter(o => o.complete.length).forEach(o => r.groups.push({ key: 'take', title: o.name, items: o.complete.map(col => ({ v: o.id + ':' + col, set: [o, col] })) }));
+      return done(got ? `Take ${got.o.name}'s ${COLORS[got.col].label} set` : 'Which set do you want?', got ? { ...base, target: got.o.id, color: got.col } : null, verb);
+    }
+    default: { const col = colorChips(lots, x => `${rentOf(me, x)}M`, lots[0]); return done(`${COLORS[col].label} rent goes up by ${c.action === 'house' ? 3 : 4}M`, { ...base, color: col }, verb); }
+  }
 }
-function moveWild(c, from) {
-  if (c.type !== 'wild') return;
-  sheet('Move wild card', 'Moving a wild is free and doesn\'t use a play.', cardHTML(c), c.colors.filter(col => col !== from).map(col => ({ label: `Move to ${COLORS[col].label}`, sw: COLORS[col].hex, fn: () => move({ type: 'move', card: c.id, color: col }) })));
+const pendEl = Object.assign(document.createElement('div'), { id: 'pend' }); document.getElementById('app').after(pendEl);
+const spring = { duration: CALM ? 0 : 220, easing: 'cubic-bezier(.2,.8,.3,1)' };
+const slotOf = id => document.querySelector(`.t-held [data-cid="${id}"], .t-mine [data-cid="${id}"]`);
+// grow or shrink the big card between its place in the stage and any other box on screen
+function morph(el, box, back, opts = {}) {
+  const r = el.getBoundingClientRect(); if (!r.width || !box) return null;
+  const from = { transform: `translate(${box.left + box.width / 2 - r.left - r.width / 2}px,${box.top + box.height / 2 - r.top - r.height / 2}px) scale(${Math.max(.1, box.width / r.width)})`, ...opts.end };
+  return el.animate(back ? [{ transform: el.style.transform || 'none' }, from] : [from, { transform: 'none' }], { ...spring, ...opts, fill: 'both' });
+}
+function raise(card, from = null, box = null) {
+  if (V.winner || lobby.paused) return;
+  const at = box || slotOf(card.id)?.getBoundingClientRect();
+  if (pend) lower(true);
+  pend = { card, from, how: null, color: null, target: null, take: null, give: null, double: false, focus: document.activeElement?.dataset?.cid === card.id };
+  delete painted.p; pendEl.className = 'open'; $('#app').inert = true;
+  drawPend(); marks();
+  if (at) morph($('.pd-card'), at);
+  if (pend.focus) (pendEl.querySelector('.yes:not([disabled])') || pendEl.querySelector('.pd-opts button, .no'))?.focus();
+  if (LEARN) tutPaint();
+}
+function drawPend() {
+  if (LEARN) tutPaint(); // the coach line changes first, so the stage knows how much room is left
+  // the stage fills the space between the top bar (or the tutorial coach) and the hand
+  const floor = $('.t-hand').getBoundingClientRect().top + $('.dock').offsetHeight, top = LEARN && TUT.coach ? TUT.coach.offsetHeight + 20 : $('.t-top').offsetHeight + 12;
+  const h = Math.max(260, floor - top); pendEl.style.setProperty('--stage', h + 'px'); pendEl.style.setProperty('--floor', innerHeight - floor + 'px');
+  paint(pendEl, 'p', () => {
+    const r = plan(), c = pend.card, big = r.groups.some(g => g.title);
+    const choose = (g, x) => on(() => { pend[g.key] = g.toggle ? !pend[g.key] : x.v; drawPend(); });
+    const item = (g, x) => {
+      const yes = pend[g.key] === x.v, attrs = `${choose(g, x)} data-v="${esc(x.v)}" aria-pressed="${yes}"`;
+      if (x.card) return cardHTML(x.card, yes ? 'sel' : '', attrs + ' tabindex="0" role="button"');
+      if (x.set) return `<button class="pd-set ${yes ? 'sel' : ''}" ${attrs}>${setHTML(...x.set)}</button>`;
+      return `<button class="pd-chip ${yes ? 'on' : ''}" ${x.off ? 'disabled' : attrs}>${x.sw ? `<i style="background:${x.sw}"></i>` : ''}<span>${esc(x.label)}</span>${x.r ? `<b>${esc(x.r)}</b>` : ''}</button>`;
+    };
+    // short choices sit beside the card, long ones and real cards go in a panel under it
+    const long = g => g.key === 'color' || g.key === 'target', many = r.groups.filter(long), below = many.length > 1 || many.some(g => g.items.length > 3) || (many.length && r.groups.some(g => g.key === 'double'));
+    const chips = r.groups.filter(g => !g.title && !(below && long(g))), picks = r.groups.filter(g => g.title), group = g => `<div class="pd-g ${g.key}">${g.items.map(x => item(g, x)).join('')}</div>`;
+    return `<div class="pd-dim ${big || below ? 'more' : ''}" ${on(outside)}></div>
+      <div class="pd-in ${big ? 'big' : ''} ${below ? 'below' : ''} ${chips.length || below ? '' : 'solo'}" role="dialog" aria-modal="true" aria-label="${esc(cardTitle(c))}">
+        <div class="pd-top"><div class="pd-card">${cardHTML({ ...c, artId: c.id, id: undefined })}</div>
+          ${chips.length ? `<div class="pd-opts" data-keep>${chips.map(group).join('')}</div>` : ''}</div>
+        ${picks.length ? `<div class="pd-picks" data-keep>${picks.map(g => `<h3>${esc(g.title)}</h3><div class="pickgrid ${g.key}">${g.items.map(x => item(g, x)).join('')}</div>`).join('')}</div>` : ''}
+        ${below ? `<div class="pd-picks few" data-keep>${many.map(group).join('')}</div>` : ''}
+        <p class="pd-say" role="status">${esc(r.say)}</p>
+        ${pairHTML({ no: ['Put back', () => lower()], yes: r.verb ? [r.verb, confirmPend, !r.move] : null })}
+      </div>`;
+  });
+  if (LEARN) tutPaint();
+}
+// A tap outside puts the card back. On another hand card, it raises that one instead.
+function outside(e) {
+  const hit = [...document.querySelectorAll('.t-held .card')].reverse().find(k => { const r = k.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+  const next = hit && hit.dataset.cid !== pend.card.id && !LEARN && V.hand.find(c => c.id === hit.dataset.cid);
+  if (next) raise(next); else lower();
+}
+function clearStage() { if (!pend) { pendEl.className = ''; pendEl.innerHTML = ''; delete painted.p; } }
+function endPend() { const back = pend && pend.focus && slotOf(pend.card.id); pend = null; $('#app').inert = false; if (back) back.focus(); }
+function lower(now) {
+  if (!pend) return;
+  const id = pend.card.id, el = $('.pd-card'), slot = slotOf(id); endPend();
+  if (now || CALM || !slot || !el) { clearStage(); marks(); if (LEARN && !now) tutPaint(); return; }
+  sent = id; marks(); pendEl.className = 'open out'; // keep the slot empty until the card is home
+  const a = morph(el, slot.getBoundingClientRect(), true, { duration: 180, easing: 'ease-out' });
+  if (LEARN) tutPaint();
+  if (a) a.onfinish = () => { sent = null; clearStage(); marks(); }; else { sent = null; clearStage(); marks(); }
+}
+function confirmPend() {
+  const r = pend && plan(); if (!r || !r.move) return;
+  const was = pend, el = $('.pd-card'); endPend(); sent = was.card.id; // from here a second tap finds nothing to play
+  if (move(r.move) === false) { pend = was; sent = null; $('#app').inert = true; return; } // offline: it stays raised
+  if (!LEARN) S.set('dr_played', true);
+  pendEl.className = 'open out';
+  const to = r.move.type === 'bank' ? pidEl(myId, 'bank') : r.move.type === 'prop' || r.move.type === 'move' ? pidEl(myId, 'sets') : $('[data-discard]');
+  const a = !CALM && el && to && morph(el, { ...boxOf(to), width: 40 }, true, { easing: 'cubic-bezier(.4,0,.7,1)', end: { opacity: .3 } });
+  if (a) a.onfinish = clearStage; else clearStage();
+}
+const boxOf = el => { const [x, y] = center(el); return { left: x - 20, top: y - 20, width: 40, height: 40 }; };
+// After every update: keep the raised card if it can still be used, else put it back.
+function pendSync() {
+  sent = null;
+  if (!pend) return;
+  const c = pend.from ? mine().sets[pend.from]?.cards.find(x => x.id === pend.card.id) : V.hand.find(x => x.id === pend.card.id);
+  if (!c || V.winner || lobby.paused || (V.pending && V.needs === myId && c.action !== 'nope') || (V.phase === 'discard' && V.turn === myId) || (pend.from && !canPlay())) return lower(!c);
+  pend.card = c; drawPend();
 }
 
 render();
@@ -876,7 +787,7 @@ function effects() {
   const lp = V.lastPlay;
   if (lp && lp.seq > lastSeq) {
     const fresh = lastSeq !== 0; lastSeq = lp.seq;
-    if (fresh && !(lp.by === myId && lp.how !== 'play')) spotlight(lp);
+    if (fresh && lp.by !== myId) spotlight(lp); // (you just held your own card up yourself)
     if (fresh) { SFX.forPlay(lp); setTimeout(() => playAnim(lp), lp.by === myId && lp.how !== 'play' ? 0 : Math.max(0, spotUntil - Date.now() - 250)); }
   }
   const dc = V.deckCount; if (prevDeck !== null && dc < prevDeck && prevDeck - dc <= 5) drawAnim(prevDeck - dc, V.turn); prevDeck = dc;
@@ -928,7 +839,7 @@ function drawAnim(n, pid) {
   }
 }
 function spotlight(lp) {
-  if (document.querySelector('.prompt, #modal.open')) return;
+  if (busy()) return;
   spotUntil = Date.now() + (lp.how === 'play' ? 1500 : 700); wordFree = Math.max(wordFree, spotUntil);
   document.querySelectorAll('.fxword,.banner').forEach(x => x.remove());
   const el = document.getElementById('spot') || Object.assign(document.body.appendChild(document.createElement('div')), { id: 'spot' });
@@ -1022,17 +933,15 @@ const SFX = {
 const RANK = { money: 0, prop: 1, wild: 2, rent: 3, action: 4 };
 function handRank(c) { return RANK[c.type] * 1000 + (c.type === 'prop' || c.type === 'wild' ? ORDER.indexOf(c.colors[0]) * 10 : 0) + (c.type === 'action' ? Object.keys(ACT).indexOf(c.action) * 10 : 0) + (c.value || 0); }
 const sortCards = cs => cs.slice().sort((a, b) => handRank(a) - handRank(b));
-const sortPayCards = cs => cs.slice().sort((a, b) => (a.value || 0) - (b.value || 0) || handRank(a) - handRank(b));
 function endTurn() {
-  if (V.playsLeft > 0 && V.hand.length) return sheet('End turn?', `You still have ${V.playsLeft} play${V.playsLeft > 1 ? 's' : ''} left.`, '', [{ label: 'End turn', primary: true, fn: () => move({ type: 'end' }) }]);
+  if (V.playsLeft > 0 && V.hand.length) return confirmSheet('End turn?', `You still have ${V.playsLeft} play${V.playsLeft > 1 ? 's' : ''} left.`, 'End turn', () => move({ type: 'end' }));
   move({ type: 'end' });
 }
 function secsLeft() { return V && V.deadline ? Math.max(0, Math.ceil((V.deadline - (Date.now() + clockOff)) / 1000)) : 0; }
-const KIND_ICON = { turn: '▶', big: '' };
 // Only translate the property in a move or payment breakdown, leaving player names untouched.
 function logText(text) {
   const titles = deckTitles[document.documentElement.dataset.theme];
-  if (!titles) return text;
+  if (!titles || LEARN) return text;
   return text
     .replace(/ (played |is swiping )(.+?)(?= from |$)/, (match, verb, name) => {
       const index = propertyNames.indexOf(name);
@@ -1059,43 +968,43 @@ function settingsHTML(host) {
     ${row('Bot speed', 'speed', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['fast', 'Fast']])}
     ${V ? '' : row('Bot level', 'diff', LEVELS)}</div>`;
 }
+function toggleSort() { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); }
+function toggleSound() { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); toast(SFX.muted ? 'Sound off' : 'Sound on'); }
 function showMenu() {
   if (LEARN) return tutMenu();
-  const host = isHost();
-  openModal(() => `<h2>Menu</h2><button class="opt" data-pals>Friends & invites</button><div class="sub">Room ${esc(lobby.code)} · Turn ${V.turnNo || 1}</div>
-    ${settingsHTML(host).replace('class="panel"', 'class="panel flat"')}
+  const host = isHost(), live = !V.winner, item = (label, fn, cls = '') => `<button class="opt ${cls}" ${on(() => { closeModal(); fn(); })}>${label}</button>`;
+  openModal(() => `<h2>Menu</h2><div class="sub">Room ${esc(lobby.code)} · Turn ${V.turnNo || 1}</div>
+    <div class="opts grid2">
+      ${live ? item(lobby.paused ? '▶ Resume' : '⏸ Pause', () => send({ t: lobby.paused ? 'resume' : 'pause' }), lobby.paused ? 'primary' : '') : ''}
+      ${item(`💬 Chat${unread() ? ` <em class="badge static">${unread()}</em>` : ''}`, openChat)}
+      ${item("🃏 All cards", showTable)}${item('📜 Turn log', showLog)}
+      ${item(SFX.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleSound)}${item(`↕ Sort hand: ${sortHand ? 'on' : 'off'}`, toggleSort)}
+      ${item('❓ How to play', showRules)}<button class="opt" data-pals>👋 Friends</button>
+      ${item('🔗 Share link', () => shareLink(location.origin + location.pathname + '?room=' + lobby.code))}
+    </div>
     ${scoreHTML()}
-    <div class="opts" style="margin-top:12px">
-      ${V && !V.winner ? (lobby.paused ? `<button class="opt primary" ${on(() => { closeModal(); send({ t: 'resume' }); })}>▶ Resume game</button>` : `<button class="opt primary" ${on(() => { closeModal(); send({ t: 'pause' }); })}>⏸ Pause game</button>`) : ''}
-      ${host && V && !V.winner ? lobby.members.filter(m => !m.bot && m.id !== myId).map(m => `<button class="opt" ${on(() => { closeModal(); confirmSheet(`Let a bot play for ${m.name}?`, `${m.online ? 'They are still connected. ' : 'They look disconnected. '}They can take back control any time.`, 'Hand to bot', () => send({ t: 'autoplay', id: m.id })); })}>🤖 Let a bot play for ${esc(m.name)}${m.online ? '' : ' <em class="off">offline</em>'}</button>`).join('') : ''}
-      <button class="opt" ${on(() => { closeModal(); showTable(); })}>👁 All players' holdings</button>
-      <button class="opt" ${on(() => { closeModal(); showLog(); })}>📜 Turn log</button>
-      <button class="opt" ${on(() => { closeModal(); showRules(); })}>❓ How to play</button>
-      ${stylePicker()}
-    <button class="opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); closeModal(); render(); })}>${SFX.muted ? '🔊 Turn sound on' : '🔇 Mute sound'}</button>
-      <button class="opt" ${on(() => { closeModal(); shareLink(location.origin + location.pathname + '?room=' + lobby.code); })}>🔗 Share room link</button>
-      <a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a>
-      ${host ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Restart the game?', 'Everyone gets a fresh deal. The current game is lost.', 'Restart game', () => send({ t: 'rematch' })); })}>🔄 Restart game</button>
-      <button class="opt" ${on(() => { closeModal(); confirmSheet('Back to lobby?', 'Ends this game so you can change players or bots.', 'Back to lobby', () => send({ t: 'lobby' })); })}>🏠 Back to lobby</button>` : ''}
-      ${host && lobby.games ? `<button class="opt" ${on(() => { closeModal(); confirmSheet('Reset the scoreboard?', 'Win counts go back to zero.', 'Reset scores', () => send({ t: 'resetScores' })); })}>🧹 Reset scoreboard</button>` : ''}
-      ${innerWidth >= 860 ? `<div class="keys"><b>Shortcuts</b> <kbd>H</kbd> holdings · <kbd>P</kbd> pause · <kbd>E</kbd> end turn · <kbd>S</kbd> sort · <kbd>C</kbd> chat · <kbd>M</kbd> mute · <kbd>Esc</kbd> close</div>` : ''}
+    ${settingsHTML(host).replace('class="panel"', 'class="panel flat"')}
+    ${stylePicker()}
+    <div class="opts">
+      ${host && live ? lobby.members.filter(m => !m.bot && m.id !== myId).map(m => item(`🤖 Let a bot play for ${esc(m.name)}${m.online ? '' : ' <em class="off">offline</em>'}`, () => confirmSheet(`Let a bot play for ${m.name}?`, `${m.online ? 'They are still connected. ' : 'They look disconnected. '}They can take back control any time.`, 'Hand to bot', () => send({ t: 'autoplay', id: m.id })))).join('') : ''}
+      ${host ? item('🔄 Restart game', () => confirmSheet('Restart the game?', 'Everyone gets a fresh deal. The current game is lost.', 'Restart game', () => send({ t: 'rematch' })))
+        + item('🚪 Back to lobby', () => confirmSheet('Back to lobby?', 'Ends this game so you can change players or bots.', 'Back to lobby', () => send({ t: 'lobby' }))) : ''}
+      ${host && lobby.games ? item('🧹 Reset scoreboard', () => confirmSheet('Reset the scoreboard?', 'Win counts go back to zero.', 'Reset scores', () => send({ t: 'resetScores' }))) : ''}
       ${soloWithBots()
-        ? `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('End this game?', 'Ends this bot game without changing XP or recording a loss.', 'End game', leave); })}>⏹ End game</button>`
-        : `<button class="opt danger" ${on(() => { closeModal(); confirmSheet('Leave the game?', V && !V.winner ? 'A bot takes your seat. Leaving counts as a forfeit with no XP when this match finishes.' : 'You\'ll leave this room.', 'Leave', leave); })}>🚪 Leave game</button>`}
-      <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Close</button></div>`);
+        ? item('⏹ End game', () => confirmSheet('End this game?', 'Ends this bot game without changing XP or recording a loss.', 'End game', leave), 'danger')
+        : item('🚪 Leave game', () => confirmSheet('Leave the game?', live ? 'A bot takes your seat. Leaving counts as a forfeit with no XP when this match finishes.' : 'You\'ll leave this room.', 'Leave', leave), 'danger')}
+      ${doneBtn()}</div>
+    ${PHONE() ? '' : `<div class="keys"><kbd>H</kbd> cards · <kbd>P</kbd> pause · <kbd>E</kbd> end turn · <kbd>S</kbd> sort · <kbd>C</kbd> chat · <kbd>M</kbd> mute · <kbd>Esc</kbd> close</div>`}`);
 }
-function confirmSheet(title, sub, label, fn) { sheet(title, sub, '', [{ label, primary: true, fn }]); }
 
-// ================= v4: big timer, chat, side panels, dramatic effects =================
-let drawer = null, chatDraft = '', lastChatSeen = Number(S.get('dr_chatseen')) || 0, lastChatId = null, lastFx = null, prevSets = {}, clockState = { dl: null, last: null, up: false };
-// Chat + turn log is a switch, remembered per device: on = docked panel (side on big screens, strip on phones), off = hidden
-let panelOn = S.get('dr_panel'); if (panelOn == null) panelOn = innerWidth >= 860;
-const SIDE = () => !panelOn ? 'none' : innerWidth >= 2200 ? 'two' : innerWidth >= 860 ? 'one' : 'dock';
-function setPanel(v, tab) { panelOn = v; S.set('dr_panel', v); if (tab) { sideTab = tab; S.set('dr_tab', tab); } drawer = null; render(); if (v && tab === 'chat') { const ci = document.getElementById('chatin'); if (ci && innerWidth >= 860) ci.focus(); } }
-const WIDE = () => SIDE() !== 'none';
+// ---------- chat + turn log: a side panel on big screens (a switch, remembered per device), a drawer on phones ----------
+let drawer = false, chatDraft = '', lastChatSeen = Number(S.get('dr_chatseen')) || 0, lastChatId = null, lastFx = null, prevSets = {}, clockState = { dl: null, last: null, up: false };
+let panelOn = S.get('dr_panel') !== false;
+const SIDE = () => panelOn && !PHONE() && !LEARN ? 'one' : 'none', WIDE = () => SIDE() === 'one';
+function setPanel(v, tab) { panelOn = v; S.set('dr_panel', v); if (tab) { sideTab = tab; S.set('dr_tab', tab); } render(); if (v && tab === 'chat') document.getElementById('chatin')?.focus(); }
+function openChat() { if (!PHONE()) return setPanel(true, 'chat'); drawer = true; sideTab = 'chat'; render(); }
 let sideTab = S.get('dr_tab') || 'chat';
 const EMOTES = ['😂', '😈', '🔥', '😡', '👀', '💀', '🙏', 'GG'];
-addEventListener('resize', (() => { let w = SIDE(); return () => { if (SIDE() !== w) { w = SIDE(); drawer = null; if (V) render(); } }; })());
 document.addEventListener('input', e => { if (e.target.id === 'chatin') chatDraft = e.target.value; });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-h][role="button"]')) { e.preventDefault(); e.target.click(); return; } if (e.target.id === 'chatin' && e.key === 'Enter') { e.preventDefault(); sendChat(); } });
 function sendChat(text) {
@@ -1103,74 +1012,47 @@ function sendChat(text) {
   send({ t: 'chat', text: t }); if (!text) chatDraft = '';
   const ci = document.getElementById('chatin'); if (ci && !text) ci.value = '';
 }
-function chatVisible() { const m = SIDE(); return m === 'two' || ((m === 'one' || m === 'dock') && sideTab === 'chat') || drawer === 'chat'; }
-function tabsPanel() { return `<div class="stabs">${[['chat', '💬 Chat' + (sideTab !== 'chat' ? ` <em class="badge static ${unread() ? '' : 'hide'}" data-unread>${unread()}</em>` : '')], ['log', '📜 Turn log']].map(([k, t]) => `<button class="${sideTab === k ? 'on' : ''}" ${on(() => { sideTab = k; S.set('dr_tab', k); render(); })}>${t}</button>`).join('')}</div>${sideTab === 'chat' ? chatPanel() : logPanel()}`; }
-function unread() { return (lobby.chat || []).filter(m => m.id > lastChatSeen && m.by !== myId).length; }
+const chatVisible = () => (WIDE() || drawer) && sideTab === 'chat';
+const unread = () => (lobby.chat || []).filter(m => m.id > lastChatSeen && m.by !== myId).length;
+const dotHTML = () => unread() && !chatVisible() ? `<em class="badge" aria-label="${unread()} unread">${unread()}</em>` : '';
+function tabsPanel() {
+  return `<div class="stabs">${[['chat', '💬 Chat'], ['log', '📜 Turn log']].map(([k, t]) => `<button class="${sideTab === k ? 'on' : ''}" ${on(() => { sideTab = k; S.set('dr_tab', k); render(); })}>${t}${k === 'chat' ? dotHTML() : ''}</button>`).join('')}${PHONE() ? `<button class="x" aria-label="Close" ${on(() => { drawer = false; render(); })}>✕</button>` : ''}</div>
+    ${sideTab === 'chat' ? `<div class="msgs" data-keep="end">${msgsHTML()}</div>
+    <div class="emotes">${EMOTES.map(e => `<button ${on(() => sendChat(e))}>${e}</button>`).join('')}</div>
+    <div class="chatbar"><input id="chatin" class="txt" maxlength="160" aria-label="Chat message" placeholder="Message…" value="${esc(chatDraft)}" autocomplete="off"><button class="btn small primary" ${on(() => sendChat())}>Send</button></div>`
+    : `<div class="tlog side" data-keep="end">${logHTML(V.log.slice(-150))}</div>`}`;
+}
 function msgsHTML() {
   const msgs = lobby.chat || [];
   return msgs.map(m => `<div class="msg ${m.by === myId ? 'me' : ''} ${/^\p{Extended_Pictographic}+$/u.test(m.text) || m.text === 'GG' ? 'emoji' : ''}"><span>${esc(m.name)}</span><p>${esc(m.text)}</p></div>`).join('') || '<div class="hint" style="padding:20px 0">No messages yet. Start the trash talk.</div>';
 }
-function chatUpdate() {
-  document.querySelectorAll('.msgs').forEach(el => { const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60; el.innerHTML = msgsHTML(); if (bottom) el.scrollTop = el.scrollHeight; });
-  chatFx();
-  const last = (lobby.chat || []).slice(-1)[0], t = document.querySelector('.ticker');
-  if (t && last) { t.querySelector('b').textContent = last.name; t.querySelector('.tt').textContent = last.text; t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
-  const n = unread();
-  document.querySelectorAll('[data-unread]').forEach(b => { b.textContent = n; b.classList.toggle('hide', !n); });
-}
-function chatPanel() {
-  const msgs = lobby.chat || [];
-  return `<div class="phead"><b>💬 Chat</b>${WIDE() ? '' : `<button class="x" ${on(() => { drawer = null; render(); })}>✕</button>`}</div>
-    <div class="msgs" data-autoscroll>${msgsHTML()}</div>
-    <div class="emotes">${EMOTES.map(e => `<button ${on(() => sendChat(e))}>${e}</button>`).join('')}</div>
-    <div class="chatbar"><input id="chatin" class="txt" maxlength="160" aria-label="Chat message" placeholder="Message…" value="${esc(chatDraft)}" autocomplete="off"><button class="btn small primary" ${on(() => sendChat())}>Send</button></div>`;
-}
-function logPanel() {
-  return `<div class="phead"><b>📜 Turn log</b><span class="tn">Turn ${V.turnNo || 1}</span>${WIDE() ? '' : `<button class="x" ${on(() => { drawer = null; render(); })}>✕</button>`}</div>
-    <div class="tlog full side" data-autoscroll>${logHTML(V.log.slice(-150), false)}</div>`;
-}
-function drawerHTML() {
-  if (!drawer || WIDE()) return '';
-  return `<div class="drawer"><div class="dback" ${on(() => { drawer = null; render(); })}></div><div class="dpanel">${drawer === 'chat' ? chatPanel() : logPanel()}</div></div>`;
-}
-function clockHTML(extra = '') {
-  if (!V.deadline || V.winner) return '';
-  const mine = V.needs === myId, left = secsLeft(), total = ((lobby.settings && lobby.settings.timer) || 60) * 1000, ms = V.deadline - (Date.now() + clockOff);
-  const off = 100 - Math.max(0, Math.min(100, ms / total * 100));
-  return `<div class="ring ${extra} ${mine ? 'mine' : ''} ${left <= 10 ? 'low' : ''} ${left <= 5 ? 'crit' : ''}"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle class="arc" data-arc cx="50" cy="50" r="44" pathLength="100" style="stroke-dashoffset:${off}"/></svg>
-    <b data-clock>${left}</b><small>${mine ? 'YOUR MOVE' : V.waiting.length > 1 ? V.waiting.length + ' players' : esc(nameOf(V.needs))}</small></div>`;
-}
-// every 100ms: drive the ring, the countdown and the sounds
-setInterval(() => {
+// The countdown in the top bar: the number changes once a second, the bar glides in between on its own.
+function tick() {
   if (document.hidden) return;
   if (!V || !V.deadline || V.winner) { document.body.classList.remove('urgent'); return; }
   if (clockState.dl !== V.deadline) clockState = { dl: V.deadline, last: null, up: false };
-  const total = ((lobby.settings && lobby.settings.timer) || 60) * 1000, ms = V.deadline - (Date.now() + clockOff), left = Math.max(0, Math.ceil(ms / 1000)), mine = V.needs === myId;
-  document.querySelectorAll('.ring').forEach(ring => {
-    if (left !== clockState.last) ring.querySelector('[data-clock]').textContent = left;
-    ring.querySelector('[data-arc]').style.strokeDashoffset = 100 - Math.max(0, Math.min(100, ms / total * 100));
-    ring.classList.toggle('low', left <= 10); ring.classList.toggle('crit', left <= 5);
-  });
-  document.body.classList.toggle('urgent', mine && left <= 10 && left > 0);
-  if (left !== clockState.last) {
-    clockState.last = left;
-    if (mine && left <= 5 && left > 0) { countdown(left); SFX.play('beep', left); }
-    else if (mine && left <= 10 && left > 5) SFX.play('tick');
-    else if (!mine && left <= 5 && left > 0) SFX.play('tick');
-    if (mine && left === 0 && !clockState.up) { clockState.up = true; word("TIME'S UP!", 'red'); flash('#e03131'); shake(); SFX.play('buzzer'); }
-  }
-}, 100);
+  const total = ((lobby.settings && lobby.settings.timer) || 60) * 1000, left = secsLeft(), mineNow = V.needs === myId, num = $('[data-clock]');
+  if (left === clockState.last && num?.textContent) return;
+  const news = left !== clockState.last; clockState.last = left;
+  if (num) { num.textContent = left + 's'; $('[data-arc]').style.transform = `scaleX(${Math.max(0, Math.min(1, (left - 1) * 1000 / total))})`; num.parentElement.classList.toggle('low', left <= 10); }
+  document.body.classList.toggle('urgent', mineNow && left <= 10 && left > 0);
+  if (!news) return;
+  if (mineNow && left <= 5 && left > 0) { countdown(left); SFX.play('beep', left); }
+  else if (left > 0 && left <= (mineNow ? 10 : 5)) SFX.play('tick');
+  if (mineNow && left === 0 && !clockState.up) { clockState.up = true; word("TIME'S UP!", 'red'); flash('#e03131'); shake(); SFX.play('buzzer'); }
+}
+setInterval(tick, 200);
+
 function countdown(n) {
   const el = Object.assign(document.createElement('div'), { className: 'countdown', textContent: n });
   document.body.appendChild(el); setTimeout(() => el.remove(), 950);
 }
 
 // ---------- effects layer ----------
+const busy = () => document.querySelector('.prompt, .ask, #modal.open, #pend.open'); // something needs an answer: no big effects over it
 function pidEl(id, what) {
-  const vis = (...els) => els.find(e => e && e.offsetWidth);
-  if (id === myId) return (what === 'bank' ? vis(document.querySelector('[data-mine-bank]')) : vis(document.querySelector('[data-mine-sets]'), document.querySelector('.t-cols.mine'), document.querySelector('.t-chips.mine'))) || document.querySelector('.t-hand');
-  const seat = document.querySelector(`.t-seat[data-pid="${id}"]`); if (!seat) return null;
-  return (what === 'bank' ? vis(seat.querySelector('.t-cash')) : vis(seat.querySelector('[data-sets]'))) || seat;
+  const area = document.querySelector(id === myId ? '.t-mine' : `.t-seat[data-pid="${id}"]`); if (!area) return null;
+  return area.querySelector(what === 'bank' ? '.cash' : '.sets') || area;
 }
 function center(el) { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 60)]; }
 let wordFree = 0;
@@ -1179,7 +1061,7 @@ function word(text, cls = '', opts = {}) {
   if (start - now > 4500) return;
   wordFree = start + 1750;
   const show = () => {
-    if (document.querySelector('.prompt, #modal.open')) return;
+    if (busy()) return;
     if (Date.now() < spotUntil - 60) { wordFree = Math.max(wordFree, spotUntil + 1750); return setTimeout(show, spotUntil - Date.now()); }
     document.querySelectorAll('.fxword,.banner').forEach(x => x.remove()); const sp = document.getElementById('spot'); if (sp) sp.className = '';
     const el = Object.assign(document.createElement('div'), { className: 'fxword ' + cls, innerHTML: `<span>${esc(text)}</span>` });
@@ -1267,8 +1149,11 @@ function chatFx() {
   if (chatVisible() && newest > lastChatSeen) { lastChatSeen = newest; S.set('dr_chatseen', newest); }
 }
 function moreEffects() {
-  document.body.classList.toggle('myturn', V.turn === myId && !V.winner);
   chatFx();
+  for (const p of V.players) { // money moved: the bank jumps
+    const v = sum(p.bank), was = prevBank[p.id]; prevBank[p.id] = v;
+    if (was !== undefined && was !== v && !CALM) pidEl(p.id, 'bank')?.animate([{ transform: 'none' }, { transform: 'scale(1.18)', filter: v > was ? 'hue-rotate(60deg)' : 'hue-rotate(-40deg)' }, { transform: 'none' }], 600);
+  }
   // steals / payments / blocks
   const fx = V.fx || [];
   if (lastFx === null || V.fxSeq < lastFx) lastFx = V.fxSeq || 0;
@@ -1289,7 +1174,7 @@ function moreEffects() {
   }
 }
 function bubble(pid, text) {
-  const el = pid === myId ? document.querySelector('.t-hand') : document.querySelector(`.t-seat[data-pid="${pid}"] .t-head`); if (!el) return;
+  const el = document.querySelector(pid === myId ? '.t-hand' : `.t-seat[data-pid="${pid}"] .t-head`); if (!el) return;
   document.querySelectorAll(`.bubble[data-p="${pid}"]`).forEach(x => x.remove());
   const r = el.getBoundingClientRect(), b = Object.assign(document.createElement('div'), { className: 'bubble', textContent: text }); b.dataset.p = pid;
   b.style.left = Math.min(innerWidth - 90, Math.max(90, r.left + r.width / 2)) + 'px'; b.style.top = (pid === myId ? r.top - 10 : r.bottom - 6) + 'px';
@@ -1301,14 +1186,14 @@ function bubble(pid, text) {
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
   const k = e.key.toLowerCase();
-  if (k === 'escape') { if ($('#modal').classList.contains('open')) closeModal(); else if (drawer) { drawer = null; render(); } return; }
-  if (!V || !lobby) return;
+  if (k === 'escape') { if (pend) lower(); else if ($('#modal').classList.contains('open')) closeModal(); else if (drawer) { drawer = null; render(); } return; }
+  if (!V || !lobby || pend) return;
   if (k === 'p' && !V.winner) send({ t: lobby.paused ? 'resume' : 'pause' });
   else if (k === 'e' && V.turn === myId && V.phase === 'play' && !V.pending && !lobby.paused) endTurn();
-  else if (k === 's') { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); }
+  else if (k === 's') toggleSort();
   else if (k === 'm') { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); render(); toast(SFX.muted ? 'Sound off' : 'Sound on'); }
   else if (k === 'h') { $('#modal').classList.contains('open') ? closeModal() : showTable(); }
-  else if (k === 'c') { e.preventDefault(); setPanel(!panelOn, 'chat'); }
+  else if (k === 'c') { e.preventDefault(); PHONE() ? openChat() : setPanel(!panelOn, 'chat'); }
 });
 
 // ================= Learn to play: a scripted local game vs Ava, on the real rules engine (no server) =================
@@ -1374,10 +1259,10 @@ function tutMenu() {
     <button class="opt" ${on(() => { closeModal(); tutReset(); })}>🔄 Start the tutorial over</button>
     <button class="opt" ${on(() => { closeModal(); showRules(); })}>❓ Rules summary</button>
     ${stylePicker()}
-    <button class="opt" ${on(() => { SFX.muted = !SFX.muted; S.set('dr_muted', SFX.muted); closeModal(); render(); })}>${SFX.muted ? '🔊 Turn sound on' : '🔇 Mute sound'}</button>
+    <button class="opt" ${on(() => { closeModal(); toggleSound(); })}>${SFX.muted ? '🔇 Sound: off' : '🔊 Sound: on'}</button>
     <button class="opt" ${on(() => { location.href = location.pathname; })}>⏭ Skip to the home screen</button>
     <a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a>
-    <button class="opt" style="background:none;justify-content:center;color:var(--muted)" ${on(closeModal)}>Close</button></div>`);
+    ${doneBtn()}</div>`);
 }
 function tutWinHTML() {
   return `<div class="prompt"><div class="sheet winner"><div class="trophy">🏆</div><h2>You win!</h2>
@@ -1388,32 +1273,33 @@ function tutWinHTML() {
     <a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a></div></div></div>`;
 }
 // coach card + highlight ring, drawn on top of the live table
-const front = () => TUT.i === TUT.max;
+const front = () => TUT.i === TUT.max, docked = () => !!(pend || document.querySelector('.prompt') || $('#modal').classList.contains('open'));
 function tutTargetEl() {
   const g = TUT.g, st = tutStep(); if (!st || (st.ready && !st.ready(g) && TUT.i === TUT.max)) return null;
-  const modalOpen = $('#modal').classList.contains('open');
-  if (modalOpen) return st.modal ? ($('#modal ' + st.modal) || (st.allow && front() ? $('#modal .opts .opt.primary') : null)) : null; // a step's first sheet (e.g. Play Swipe) before its picker
-  // once the cards are picked, point at the button that finishes the job
-  if (V && V.phase === 'discard' && sel.size === V.hand.length - 7 && front()) return document.querySelector('.t-note .btn');
-  if (document.querySelector('.prompt') && paySel.size && front()) return document.querySelector('.prompt .opt.primary');
+  if ($('#modal').classList.contains('open')) return null;
+  // a card is raised: point at the choice this step wants, then at the check
+  if (pend) { const pick = st.choose && pendEl.querySelector(st.choose); return pick && pick.getAttribute('aria-pressed') !== 'true' ? pick : pendEl.querySelector('.yes'); }
+  // once the cards are picked, point at the check that finishes the job
+  const ready = front() && document.querySelector('.dock .yes:not([disabled]), .paybar .yes:not([disabled])'); if (ready) return ready;
   let t = typeof st.target === 'function' ? st.target(g) : st.target; if (!t) return null;
   if (/^#[\w-]+$/.test(t)) { const id = t.slice(1); return document.querySelector(`.prompt [data-cid="${id}"]`) || document.querySelector(`.t-held [data-cid="${id}"]`) || document.querySelector(`[data-cid="${id}"]`); }
   return document.querySelector(t);
 }
 function tutPaint() {
   if (!TUT || !TUT.g) return; // (render runs once before this part of the file loads)
-  const st = tutStep(), g = TUT.g, front = TUT.i === TUT.max, waiting = front && st.ready && !TUT.seen[TUT.i] && !st.ready(g);
+  const st = tutStep(), g = TUT.g, front = TUT.i === TUT.max, up = !!(pend && front && st.allow), waiting = front && st.ready && !TUT.seen[TUT.i] && !st.ready(g);
   let c = TUT.coach; if (!c) { c = TUT.coach = Object.assign(document.createElement('div'), { className: 'tut-coach' }); document.body.appendChild(c); }
   if (g.winner) { c.style.display = 'none'; tutRing(null); return; }
   c.style.display = '';
   const n = DR_TUTORIAL.STEPS.length, needsNext = !front || !st.done;
-  const title = waiting ? "Ava's move" : st.title, text = waiting ? 'Watch what Ava does…' : st.text;
-  c.innerHTML = `<div class="tc-top"><span class="tc-step">${TUT.i + 1} / ${n}</span><b>${title}</b><button class="tc-skip" data-tut="skip">Skip</button></div>
+  const title = waiting ? "Ava's move" : st.title, text = waiting ? 'Watch what Ava does…' : up ? st.then || 'Now press the <b>green check</b> to play it.' : st.text;
+  const html = `<div class="tc-top"><span class="tc-step">${TUT.i + 1} / ${n}</span><b>${title}</b><button class="tc-skip" data-tut="skip">Skip</button></div>
     <div class="tc-text">${text}</div>
     <div class="tc-bar"><i style="width:${Math.round((TUT.max + (g.winner ? 1 : 0)) / n * 100)}%"></i></div>
     <div class="tc-nav"><button class="btn small" data-tut="back" ${TUT.i ? '' : 'disabled'}>‹ Back</button>
     ${needsNext ? `<button class="btn small primary" data-tut="next">Next ›</button>` : `<span class="tc-do">${waiting || !st.allow ? '⏳ Ava is playing' : '👆 Your move'}</span>`}</div>`;
-  c.classList.toggle('docked', !!(document.querySelector('.prompt') || $('#modal').classList.contains('open')));
+  if (TUT.html !== html) c.innerHTML = TUT.html = html; // (the ring check below runs often)
+  c.classList.toggle('docked', docked());
   c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Tutorial');
   if (TUT.kbd && (!document.activeElement || document.activeElement === document.body)) { const b = c.querySelector('[data-tut="next"]') || c.querySelector('[data-tut="back"]:not([disabled])'); if (b) b.focus(); }
   tutRing(tutTargetEl());
@@ -1429,11 +1315,11 @@ function tutRing(el) {
   let r = TUT.ring; if (!r) { r = TUT.ring = Object.assign(document.createElement('div'), { className: 'tut-ring' }); document.body.appendChild(r); }
   TUT.el = el;
   if (!el) { r.style.display = 'none'; TUT.lastTarget = null; return; }
-  if (TUT.lastTarget !== el) { const sh = el.closest('.sheet'); if (sh) { const b = el.getBoundingClientRect(), s2 = sh.getBoundingClientRect(); if (b.bottom > s2.bottom - 8) sh.scrollBy({ top: b.bottom - s2.bottom + 16, behavior: 'smooth' }); else if (b.top < s2.top + 8) sh.scrollBy({ top: b.top - s2.top - 16, behavior: 'smooth' }); } } // targets inside a long sheet (the Pay button) come into view
-  if (TUT.lastTarget !== el) { TUT.lastTarget = el; const sc = el.closest('.t-held, .pickgrid'); if (sc && sc.scrollWidth > sc.clientWidth) sc.scrollTo({ left: el.offsetLeft - sc.clientWidth / 2 + el.offsetWidth / 2, behavior: 'smooth' }); } // never scroll the page itself
+  if (TUT.lastTarget !== el) { const sh = el.closest('.pay-l, .pd-picks'); if (sh) { const b = el.getBoundingClientRect(), s2 = sh.getBoundingClientRect(); if (b.bottom > s2.bottom - 8) sh.scrollBy({ top: b.bottom - s2.bottom + 16, behavior: 'smooth' }); else if (b.top < s2.top + 8) sh.scrollBy({ top: b.top - s2.top - 16, behavior: 'smooth' }); } } // targets inside a long list come into view
+  TUT.lastTarget = el;
   tutPlace();
 }
-// guided steps: only the highlighted card (and only the right option on its sheet) can be used,
+// guided steps: only the highlighted card (and only the right choice once it's raised) can be used,
 // and table parts the step doesn't use are taken out of the tab order
 function tutLock(el) {
   const st = tutStep(), g = TUT.g, frontStep = TUT.i === TUT.max && !g.winner;
@@ -1445,16 +1331,10 @@ function tutLock(el) {
     k.toggleAttribute('inert', off); k.classList.toggle('tut-target', k === handCard);
   });
   // steps with nothing to do on the table (read and tap Next, or watch Ava): the table can't be tabbed into
-  const passive = !acting && !document.querySelector('.prompt') && !$('#modal').classList.contains('open');
-  document.querySelectorAll('.t-held, .t-seats, .t-mine, .t-mid, .t-handbar').forEach(k => k.toggleAttribute('inert', passive));
-  // a step can swap its coach line once the card's sheet is open
-  if (st && st.modalText && TUT.coach && frontStep) { const tx = TUT.coach.querySelector('.tc-text'), want = $('#modal').classList.contains('open') ? st.modalText : st.text; if (tx && tx.innerHTML !== want) tx.innerHTML = want; }
-  // the card's sheet: only the option this step is about (Cancel always works)
-  const modal = $('#modal'), want = acting && st.modal && modal.classList.contains('open') ? (modal.querySelector(st.modal) || modal.querySelector('.opts .opt.primary')) : null;
-  modal.querySelectorAll('.opts .opt').forEach(o => {
-    const off = !!want && o !== want && !/^Cancel$|^Close$/.test(o.textContent.trim());
-    o.toggleAttribute('inert', off); o.classList.toggle('tut-off', off);
-  });
+  const passive = !acting && !docked();
+  document.querySelectorAll('.t-held, .t-seats, .t-mine, .t-mid, .dock').forEach(k => k.toggleAttribute('inert', passive));
+  // a raised card: only the choice this step is about (putting it back always works)
+  pendEl.querySelectorAll('[data-v]').forEach(o => { const off = !(st && st.choose && o.matches(st.choose)); o.toggleAttribute('inert', off); o.classList.toggle('tut-off', off && o.getAttribute('aria-pressed') !== 'true'); });
 }
 function tutPlace() {
   const r = TUT.ring, el = TUT.el, c = TUT.coach; if (!r || !c) return;
@@ -1477,25 +1357,18 @@ function tutPlace() {
 if (LEARN) setInterval(() => {
   if (document.hidden || !TUT.g) return;
   const want = tutTargetEl(); if (want !== TUT.el) tutRing(want); else tutPlace(); // modals open/close without a render
-  if (TUT.coach) TUT.coach.classList.toggle('docked', !!(document.querySelector('.prompt') || $('#modal').classList.contains('open')));
+  if (TUT.coach) TUT.coach.classList.toggle('docked', docked());
 }, 150);
 
-// ---------- full-size card preview: hover on desktop, press and hold on phones ----------
+// ---------- touch: swipe a hand card up to raise it, a raised card down to put it back ----------
+// Holding or sliding along the hand shows a big preview; on desktop, hovering does.
+let zoomSync = () => { };
 (() => {
   const z = document.createElement('div'); z.id = 'zoom'; document.body.appendChild(z);
   let curId = null, anchor = null, last = null, press = null, suppressTap = false;
-  const extra = c => {
-    if (!V || c.type !== 'rent') return '';
-    const me = V.players.find(p => p.id === myId), cols = c.any ? ORDER.filter(col => me.sets[col]) : c.colors;
-    const rows = cols.map(col => `<div class="zr"><i style="background:${COLORS[col].hex}"></i>${COLORS[col].label}<b>${rentOf(me, col)}M</b></div>`).join('');
-    return `<div class="zx"><small>You'd charge now</small>${rows || '<div class="zr">No properties yet<b>0M</b></div>'}</div>`;
-  };
   function show(el) {
     const id = el.getAttribute('data-cid'), c = CARDS.get(id); if (!c) return hide();
-    if (id !== curId) {
-      const html = cardHTML(c, 'sel').replace(/ (fresh|sel)\b/g, '');
-      z.innerHTML = html + extra(c); curId = id;
-    }
+    if (id !== curId) { z.innerHTML = cardHTML({ ...c, artId: c.id, id: undefined }); curId = id; }
     anchor = el; if (!press?.hand) place(); z.classList.add('on');
   }
   function place() {
@@ -1504,72 +1377,89 @@ if (LEARN) setInterval(() => {
     let x = r.right + 14; if (x + w > innerWidth - pad) x = r.left - w - 14;
     if (x < pad) x = Math.min(innerWidth - w - pad, Math.max(pad, r.left + r.width / 2 - w / 2));
     let y = r.top + r.height / 2 - h / 2;
-    if (x === r.left + r.width / 2 - w / 2 || (x < r.right && x + w > r.left)) y = r.top - h - 12 > pad ? r.top - h - 12 : r.bottom + 12;
+    if (x < r.right && x + w > r.left) y = r.top - h - 12 > pad ? r.top - h - 12 : r.bottom + 12;
     y = Math.min(innerHeight - h - pad, Math.max(pad, y));
     z.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
   }
-  function hide() { z.classList.remove('on'); curId = null; anchor = null; }
+  function hide() { if (!curId) return; z.classList.remove('on'); curId = null; anchor = null; }
   const target = e => e.target.closest && e.target.closest('[data-cid]');
   document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const t = target(e); if (t !== anchor) t ? show(t) : hide(); });
   document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') last = [e.clientX, e.clientY]; }, { passive: true });
   document.addEventListener('pointerleave', hide);
-  // after a redraw the card under the mouse is a new element: re-point the preview at it
-  new MutationObserver(() => {
-    // A server update replaces the entire hand, including the original touch target.
-    if (press && !press.card.isConnected) { finish(true); return; }
+  // after a redraw: a held card that was replaced lets go, and the preview follows the card now under the mouse
+  zoomSync = () => {
+    if (press && !press.card.isConnected) return finish(true);
     if (!curId || !last || press) return;
     const el = document.elementFromPoint(last[0], last[1]), t = el && el.closest('[data-cid]');
     t ? show(t) : hide();
-  }).observe(document.getElementById('app'), { childList: true });
-  // A quick tap still plays. Slide along either row or pause to inspect.
+  };
   function finish(cancelled = false) {
     if (press) {
       clearTimeout(press.timer);
-      suppressTap = cancelled || press.preview;
-      press.card.classList.remove('inspecting');
+      suppressTap = cancelled || press.preview || press.drag;
+      press.card.classList.remove('inspecting', 'drag', 'far');
+      if (press.drag) { const from = press.card.style.transform; press.card.style.transform = ''; if (press.card.isConnected && !CALM) press.card.animate([{ transform: from, zIndex: 9 }, { transform: 'none', zIndex: 9 }], { duration: 180, easing: 'ease-out' }); }
       press = null;
     }
     hide();
   }
-  function inspect(card) {
+  function inspect(card, e) {
     if (!card.isConnected) return finish(true);
     clearTimeout(press.timer);
     press.card.classList.remove('inspecting');
-    press.card = card;
-    press.preview = true;
+    press.card = card; press.preview = true;
+    if (e) { press.x = e.clientX; press.y = e.clientY; }
     card.classList.add('inspecting');
     show(card);
-    if (press.hand) {
-      // Keep the enlarged card still and above both rows as the finger moves.
+    if (press.hand) { // keep the preview still above the hand while the finger slides along it
       const top = press.hand.getBoundingClientRect().top;
-      z.style.transform = 'translate(' + Math.round((innerWidth - z.offsetWidth) / 2) +
-        'px,' + Math.max(6, Math.round(top - z.offsetHeight - 6)) + 'px)';
+      z.style.transform = `translate(${Math.round((innerWidth - z.offsetWidth) / 2)}px,${Math.max(6, Math.round(top - z.offsetHeight - 6))}px)`;
     }
+  }
+  // which way this card can be thrown: up from the hand, down from the stage
+  const way = () => press.raised ? 1 : press.hand && V && !V.winner && !lobby.paused ? -1 : 0;
+  function pull(e) {
+    const dx = e.clientX - press.x, dy = e.clientY - press.y, d = way(), go = dy * d;
+    press.track.push([e.timeStamp, e.clientY]); while (press.track.length > 2 && e.timeStamp - press.track[0][0] > 90) press.track.shift();
+    press.go = go; press.card.style.transform = `translate(${dx}px,${go > 0 ? dy : dy * .3}px)`;
+    press.card.classList.toggle('far', go > 70);
   }
   document.addEventListener('pointerdown', e => {
     if (press) { finish(true); return; }
     suppressTap = false;
-    if (e.pointerType !== 'touch' || !e.isPrimary) return;
+    if (e.pointerType === 'mouse' || !e.isPrimary) return;
     last = null;
-    const card = target(e);
+    const raised = e.target.closest('.pd-card'), card = raised || target(e);
     if (!card) return;
-    press = { id: e.pointerId, card, hand: card.closest('.t-held'), x: e.clientX, y: e.clientY,
-      timer: setTimeout(() => inspect(card), 240), preview: false };
+    press = { id: e.pointerId, card, raised: !!raised, hand: card.closest('.t-held'), x: e.clientX, y: e.clientY, track: [[e.timeStamp, e.clientY]],
+      timer: raised ? 0 : setTimeout(() => inspect(card), 280), preview: false, drag: false };
   }, true);
   document.addEventListener('pointermove', e => {
     if (!press || press.id !== e.pointerId) return;
-    const dx = Math.abs(e.clientX - press.x), dy = Math.abs(e.clientY - press.y);
-    if (!press.preview && Math.max(dx, dy) < 8) return;
+    if (press.drag) return pull(e);
+    const dx = Math.abs(e.clientX - press.x), dy = Math.abs(e.clientY - press.y), dir = way();
+    if (!press.preview && Math.max(dx, dy) < 10) return;
+    if (dir && dy > dx && dy >= (press.preview ? 24 : 10) && Math.sign(e.clientY - press.y) === dir) {
+      clearTimeout(press.timer); hide(); press.drag = true;
+      press.card.classList.remove('inspecting'); press.card.classList.add('drag'); return pull(e);
+    }
     if (!press.hand || (!press.preview && dy > dx)) return finish(true);
     const card = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-cid]');
-    if (card && press.hand.contains(card) && (!press.preview || card !== press.card)) inspect(card);
-    else if (!card || !press.hand.contains(card)) finish(true);
+    if (card && press.hand.contains(card)) { if (!press.preview || card !== press.card) inspect(card, e); }
+    else if (dy > 40) finish(true);
   }, true);
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    document.addEventListener(type, e => {
-      if (press && press.id === e.pointerId) finish(type !== 'pointerup');
-    }, true);
-  }
+  document.addEventListener('pointerup', e => {
+    if (!press || press.id !== e.pointerId) return;
+    if (!press.drag) return finish();
+    const [t0, y0] = press.track[0], speed = (e.clientY - y0) * way() / Math.max(1, e.timeStamp - t0), thrown = press.go > 70 || (speed > .5 && press.go > 16);
+    const { card, raised } = press, c = !raised && V && V.hand.find(x => x.id === card.dataset.cid), discard = V && V.phase === 'discard' && V.turn === myId;
+    if (!thrown || (!raised && (!c || discard))) { finish(true); if (thrown && c) { SFX.play('flip'); tapHand(c); } return; }
+    const box = card.getBoundingClientRect(); // carry on from where the finger let go
+    if (raised) { press = null; suppressTap = true; return lower(); }
+    card.style.transform = ''; card.classList.remove('drag', 'far'); press = null; suppressTap = true;
+    SFX.play('flip'); raise(c, null, box);
+  }, true);
+  for (const type of ['pointercancel', 'lostpointercapture']) document.addEventListener(type, e => { if (press && press.id === e.pointerId) finish(true); }, true);
   for (const type of ['blur', 'pagehide', 'resize']) window.addEventListener(type, () => finish(true));
   document.addEventListener('visibilitychange', () => finish(true));
   document.addEventListener('click', e => {
@@ -1578,7 +1468,7 @@ if (LEARN) setInterval(() => {
     e.stopImmediatePropagation();
     e.preventDefault();
   }, true);
-  document.addEventListener('contextmenu', e => { if (target(e)) e.preventDefault(); });
+  document.addEventListener('contextmenu', e => { if (target(e) || e.target.closest('.pd-card')) e.preventDefault(); });
   addEventListener('scroll', () => anchor && place(), true);
 })();
 
