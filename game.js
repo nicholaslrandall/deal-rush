@@ -81,7 +81,7 @@ class Game {
   }
   startTurn() { if ((this.turnNo || 0) >= 60 * this.players.length) return this.stalemate(); this.turnNo = (this.turnNo || 0) + 1; const p = this.cur; this.draw(p, p.hand.length ? 2 : 5); this.playsLeft = 3; this.phase = 'play'; this.say(`${p.name}'s turn`, 'turn'); }
   group(p, c) { return p.sets[c] || (p.sets[c] = { cards: [], house: null, hotel: null }); }
-  complete(p, c) { const g = p.sets[c]; return !!g && g.cards.length >= COLORS[c].size && g.cards.some(x => !x.any); }
+  complete(p, c) { const g = Object.hasOwn(COLORS, c) && p.sets[c]; return !!g && g.cards.length >= COLORS[c].size && g.cards.some(x => !x.any); }
   completeColors(p) { return ALL.filter(c => this.complete(p, c)); }
   hasNope(p) { return p.hand.some(c => c.action === 'nope'); }
   rent(p, c) {
@@ -130,7 +130,7 @@ class Game {
   }
   _act(p, m) {
     if (m.type === 'respond') return this.respond(p, !!m.nope);
-    if (m.type === 'pay') return this.pay(p, m.cards || []);
+    if (m.type === 'pay') return this.pay(p, Array.isArray(m.cards) ? m.cards : []);
     if (this.cur !== p) return 'Not your turn';
     if (this.pending) return 'Waiting on other players';
     if (m.type === 'discard') {

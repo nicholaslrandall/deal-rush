@@ -1,4 +1,4 @@
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const { Game } = require('./game');
 const { botMove, choosePay, LEVELS } = require('./bot');
@@ -8,32 +8,57 @@ const IS_PROD = !!process.env.RENDER || process.env.NODE_ENV === 'production';
 const PUB = path.join(__dirname, 'public');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.webp': 'image/webp', '.json': 'application/json' };
 
-const server = http.createServer((req, res) => {
-  let f = decodeURIComponent(req.url.split('?')[0]); if (f === '/') f = '/index.html';
+const ENGINE_SRC = fs.readFileSync(path.join(__dirname, 'game.js'), 'utf8');
+const ENGINE_JS = `window.DR_ENGINE=(function(module){${ENGINE_SRC}\nreturn module.exports})({exports:{}});`; // the rules engine, for the offline "Learn to play" tutorial
+const sameTag = (req, tag) => (req.headers['if-none-match'] || '').replace(/^W\//, '') === tag;
+const texts = new Map(); // code and styles, kept gzipped until the file changes
+function packed(key, stamp, body) {
+  let t = texts.get(key);
+  if (!t || t.stamp !== stamp) texts.set(key, t = { stamp, body, gz: zlib.gzipSync(body, { level: 9 }), tag: '"' + crypto.createHash('sha1').update(body).digest('base64url') + '"' });
+  return t;
+}
+function sendText(req, res, type, t) {
+  const head = { 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: t.tag, Vary: 'Accept-Encoding', 'X-Content-Type-Options': 'nosniff' };
+  if (sameTag(req, t.tag)) { res.writeHead(304, head); return res.end(); }
+  const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  res.writeHead(200, gz ? { ...head, 'Content-Encoding': 'gzip' } : head);
+  res.end(gz ? t.gz : t.body);
+}
+function serve(req, res) {
+  let f; try { f = decodeURIComponent(req.url.split('?')[0]); } catch { f = '\0'; }
+  if (f.includes('\0')) { res.writeHead(400); return res.end('Bad request'); }
+  if (f === '/') f = '/index.html';
   if (f === '/healthz') { // the hub pings this to wake the server before anyone clicks Play
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
     return res.end('{"ok":true}');
   }
-  if (f === '/engine.js') { // the rules engine, for the offline "Learn to play" tutorial
-    res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' });
-    return res.end(`window.DR_ENGINE=(function(module){${ENGINE_SRC}\nreturn module.exports})({exports:{}});`);
-  }
-  const fp = path.join(PUB, path.normalize(f));
-  if (!fp.startsWith(PUB)) { res.writeHead(403); return res.end(); }
-  fs.readFile(fp, (err, data) => {
-    if (err) { res.writeHead(404); return res.end('Not found'); }
-    const ext = path.extname(fp);
-    res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': IS_PROD && ext === '.webp' ? 'public, max-age=86400' : 'no-store' });
-    res.end(data);
+  if (f === '/engine.js') return sendText(req, res, 'text/javascript', packed(f, 0, ENGINE_JS));
+  const fp = path.join(PUB, path.normalize(f)), ext = path.extname(fp), type = TYPES[ext] || 'application/octet-stream';
+  if (!fp.startsWith(PUB + path.sep)) { res.writeHead(403); return res.end(); }
+  fs.stat(fp, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404); return res.end('Not found'); }
+    if (!/^(image\/(png|webp)|application\/octet-stream)$/.test(type)) return fs.readFile(fp, (e, data) => {
+      if (e) { res.writeHead(404); return res.end('Not found'); }
+      sendText(req, res, type, packed(fp, st.mtimeMs, data));
+    });
+    // Art is only cached for good when its address carries a version (?v=N): bump N in decks.js / the theme CSS when a picture changes.
+    const tag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+    const head = { 'Content-Type': type, ETag: tag, 'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': !IS_PROD ? 'no-cache' : /[?&]v=\d/.test(req.url) ? 'public, max-age=31536000, immutable' : 'public, max-age=86400' };
+    if (sameTag(req, tag)) { res.writeHead(304, head); return res.end(); }
+    res.writeHead(200, { ...head, 'Content-Length': st.size });
+    fs.createReadStream(fp).on('error', () => res.destroy()).pipe(res);
   });
+}
+const server = http.createServer((req, res) => {
+  try { serve(req, res); } // one bad request must never take the tables down
+  catch (e) { console.error('request failed', e.message); if (!res.headersSent) res.writeHead(500); res.end(); }
 });
 
-const ENGINE_SRC = fs.readFileSync(path.join(__dirname, 'game.js'), 'utf8');
 const rooms = new Map();
 
 // ---- survive restarts/deploys: every update hands players a sealed (encrypted) snapshot of the room;
 // after a restart, the first player to reconnect hands it back and the game carries on.
-const zlib = require('zlib');
 // Names are vetted on Nick's Nexus (the hub); the game only trims them.
 const cleanName = s => String(s || 'Player').replace(/[\u0000-\u001f]/g, '').slice(0, 16).trim() || 'Player';
 
@@ -62,7 +87,11 @@ function reportResult(room, g) {
     .then(r => { if (!r.ok) console.error('nexus report failed', r.status); })
     .catch(e => console.error('nexus report failed', e.message));
 }
-const SNAP_KEY = crypto.createHash('sha256').update(process.env.SNAP_KEY || 'deal-rush-snapshot-key-v1').digest();
+// The key is secret: SNAP_KEY if set, else derived from NEXUS_KEY (always set on the live server, or nobody could join).
+// With neither, a random key: snapshots then only work until the server restarts.
+if (!process.env.SNAP_KEY && !NEXUS_KEY) console.warn('No SNAP_KEY or NEXUS_KEY set: saved games will not survive a restart.');
+const SNAP_KEY = process.env.SNAP_KEY ? crypto.createHash('sha256').update(process.env.SNAP_KEY).digest()
+  : NEXUS_KEY ? crypto.createHmac('sha256', NEXUS_KEY).update('deal-rush-snapshot').digest() : crypto.randomBytes(32);
 function seal(room) {
   const g = room.game, plainGame = g ? JSON.parse(JSON.stringify(g)) : null;
   const data = { v: 1, code: room.code, host: room.host, settings: room.settings, wins: room.wins, games: room.games, chat: (room.chat || []).slice(-60),
@@ -145,7 +174,7 @@ function armClock(room) {
   if (key === room.clockKey) return;
   const ms = room.resumeMs || secs * 1000; room.resumeMs = null;
   clearTimeout(room.clock); room.clockKey = key; room.deadline = Date.now() + ms;
-  room.clock = setTimeout(() => timeout(room, g, who, key), ms + 300);
+  room.clock = setTimeout(() => { try { timeout(room, g, who, key); } catch (e) { console.error(e); } }, ms + 300);
 }
 function timeout(room, g, who, key) {
   if (room.game !== g || room.clockKey !== key || g.phase === 'over' || room.paused) return;
@@ -197,18 +226,31 @@ function removeMember(room, who) {
 function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.paused = null;
   for (const m of room.members) if (m.auto) { m.bot = false; m.auto = false; } room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot }))); }
 
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 }); // the biggest real message is a room snapshot (about 10 KB)
+const MAX_ROOMS = 3000;
 wss.on('connection', ws => {
   let room = null, me = null;
   const err = (msg, fatal) => ws.send(JSON.stringify({ t: 'error', msg, fatal }));
   const joined = () => ws.send(JSON.stringify({ t: 'joined', code: room.code, token: me.token, id: me.id }));
+  ws.on('error', () => ws.terminate()); // broken or oversized frame: drop this socket, not the server
+  // Message budget: 40 at once, 10 a second after that. Opening or joining a table costs 8, so codes can't be guessed quickly.
+  let budget = 40, last = Date.now();
   ws.on('message', raw => {
+    const now = Date.now(); budget = Math.min(40, budget + (now - last) / 100); last = now;
     let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    budget -= ['create', 'join', 'restore'].includes(m.t) ? 8 : 1;
+    if (budget < -200) return ws.terminate();
+    if (budget < 0) return;
+    try { handle(m); } catch (e) { console.error('bad message', m.t, e.message); }
+  });
+  const handle = m => {
     const account = require('./admission')(m.access,'deal-rush') || (!NEXUS_KEY && !IS_PROD ? { uid: 'local', name: cleanName(m.name || 'Player'), nx: null } : null);
     if (['create','join','restore','leave'].includes(m.t) && !account) return err('Sign in again at Nick’s Nexus to play.');
     const card = cleanCard(m.card), nx = account?.nx, name = cleanName(account?.name);
     if(card)card.name=name;
     if (m.t === 'create') {
+      if (rooms.size >= MAX_ROOMS) return err('The server is full. Try again in a few minutes.');
       room = { code: newCode(), members: [], game: null, timer: null, settings: { timer: 60, speed: 'normal', diff: level(m.diff) || 'normal' } };
       me = { id: id(), token: id() + id(), uid:account.uid, name, ws, nx, card }; room.host = me.id; room.members.push(me);
       for (let i = 0; i < Math.min(4, Math.max(0, m.bots | 0)); i++) addBot(room);
@@ -243,18 +285,18 @@ wss.on('connection', ws => {
       if (room === r) { room = null; me = null; }
       return ws.send(JSON.stringify({ t: 'left' }));
     }
-    if (!room || !me) return;
+    if (!room || !me || !room.members.includes(me)) return; // (removed by the host)
     const host = room.host === me.id || (hostOffline(room) && !me.bot), lobby = !room.game;
     if (host && room.host !== me.id && hostOffline(room)) room.host = me.id; // host left: next player takes over
     if (m.t === 'addBot' && host && lobby && room.members.length < 5) { addBot(room); return broadcast(room); }
     if (m.t === 'botDiff' && host && lobby && level(m.diff)) { const b = room.members.find(x => x.id === m.id && x.bot); if (b) b.diff = m.diff; return broadcast(room); }
     if (m.t === 'removeBot' && host && lobby) { const i = room.members.map(x => x.bot).lastIndexOf(true); if (i >= 0) room.members.splice(i, 1); return broadcast(room); }
-    if (m.t === 'kick' && host && lobby) { room.members = room.members.filter(x => x.id !== m.id || x.id === me.id); return broadcast(room); }
+    if (m.t === 'kick' && host && lobby) { const out = room.members.find(x => x.id === m.id && x.id !== me.id); if (out && online(out)) out.ws.send(JSON.stringify({ t: 'error', msg: 'The host removed you from the room', fatal: true })); room.members = room.members.filter(x => x.id !== m.id || x.id === me.id); return broadcast(room); }
     if (m.t === 'start' && host && lobby) { if (room.members.length < 2) return err('Need at least 2 players'); startGame(room); return broadcast(room); }
     if (m.t === 'rematch' && host && room.game) { startGame(room); room.game.say(`🔄 ${me.name} restarted the game`, 'big'); return broadcast(room); }
     if (m.t === 'settings' && host) {
       if ([0, 20, 30, 40, 60, 90].includes(m.timer)) room.settings.timer = m.timer;
-      if (SPEED[m.speed]) room.settings.speed = m.speed;
+      if (Object.hasOwn(SPEED, m.speed)) room.settings.speed = m.speed;
       if (level(m.diff) && !room.game) { room.settings.diff = m.diff; for (const x of room.members) if (x.bot && !x.auto) x.diff = m.diff; }
       room.clockKey = null; return broadcast(room);
     }
@@ -277,8 +319,8 @@ wss.on('connection', ws => {
     if (m.t === 'resetScores' && host) { room.wins = {}; room.games = 0; return broadcast(room); }
     if (m.t === 'chat') { const text = String(m.text || '').trim().slice(0, 160); if (!text) return; chat(room, me, text); return broadcast(room); }
     if (m.t === 'act' && room.game) { if (room.paused) return err('Game is paused'); if (me.bot) return err('A bot is playing for you. Take back control first.'); const e = room.game.act(me.id, m.move); if (e) err(e); return broadcast(room); }
-  });
-  ws.on('close', () => { if (room) broadcast(room); });
+  };
+  ws.on('close', () => { if (room) try { broadcast(room); } catch (e) { console.error(e); } });
 });
 setInterval(() => { // clean up empty rooms
   for (const [c, r] of rooms) if (!r.members.some(m => !m.bot && m.ws && m.ws.readyState === 1)) { r.idle = (r.idle || 0) + 1; if (r.idle > 30) rooms.delete(c); } else r.idle = 0;
