@@ -9,14 +9,14 @@ const boot = () => new Promise(r => { child = spawn(process.execPath, ['server.j
 const stop = () => new Promise(r => { child.once('exit', r); child.kill(); });
 const ticket = uid => { const p = Buffer.from(JSON.stringify({ game: 'deal-rush', uid, name: uid, nx: 'n', exp: Date.now() + 9e6 })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', 'k').update('seat.' + p).digest('base64url'); };
 const open = uid => new Promise(ok => { const ws = new WebSocket(`ws://localhost:${PORT}/ws`); ws.got = []; ws.access = ticket(uid); ws.on('message', d => ws.got.push(JSON.parse(d))); ws.on('open', () => ok(ws)); });
-const say = async (ws, m) => { ws.send(JSON.stringify({ access: ws.access, ...m })); await wait(60); return ws.got.at(-1); };
+const say = async (ws, m) => { const n = ws.got.length; ws.send(JSON.stringify({ access: ws.access, ...m })); for (let i = 0; i < 200 && ws.got.length === n; i++) await wait(20); await wait(60); return ws.got.at(-1); }; // waits for the answer, however busy the computer is
 const state = ws => ws.got.filter(m => m.t === 'state').at(-1);
 const KEY = crypto.createHash('sha256').update('mine').digest();
 // a sealed table where player A is one card away from winning
-function table(code, people, { age = 0, timer = 0, more = {} } = {}) {
+function table(code, people, { age = 0, timer = 0, gid = 'gid' + code, more = {} } = {}) {
   const members = people.map((n, i) => ({ id: n, name: n, uid: n, token: 'tok' + n, nx: 'n', bot: false })), g = new Game(members), d = buildDeck(), a = g.players[0];
   a.sets = {}; for (const c of ['brown', 'utility', 'darkblue']) for (const x of d.filter(x => x.type === 'prop' && x.colors[0] === c)) g.place(a, x, c);
-  const last = a.sets.darkblue.cards.pop(); a.hand = [last]; g.turn = 0; g.phase = 'play'; g.playsLeft = 3; g.gid = 'gid' + code;
+  const last = a.sets.darkblue.cards.pop(); a.hand = [last]; g.turn = 0; g.phase = 'play'; g.playsLeft = 3; if (gid) g.gid = gid;
   const at = Date.now() - age, data = { v: 1, code, host: people[0], settings: { timer, speed: 'normal' }, wins: {}, games: 0, members, game: JSON.parse(JSON.stringify(g)), at, actAt: at, ...more };
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', KEY, iv), body = Buffer.concat([c.update(zlib.deflateSync(JSON.stringify(data))), c.final()]);
   return { snap: Buffer.concat([iv, c.getAuthTag(), body]).toString('base64'), win: { t: 'act', move: { type: 'prop', card: last.id } } };
@@ -57,7 +57,15 @@ setTimeout(() => { console.error('timed out'); child && child.kill(); process.ex
   // is a saved game still going?
   const check = async (o, code = 'ZZZZ') => (await say(a, { t: 'check', code, token: 'tokA', snap: o && o.snap })).alive;
   assert.equal(await check(null, 'BBBB'), true); assert.equal(await check(null, 'QQQQ'), false); assert.equal(await check(table('ZZZZ', ['A', 'B'])), true);
-  assert.equal(await check(table('ZZZZ', ['A', 'B'], { age: 121 * MIN })), false, 'friends moved on'); assert.equal(await check({ snap }, 'AAAA'), true, 'the room itself beats an old save');
+  assert.equal(await check(table('ZZZZ', ['A', 'B'], { age: 16 * MIN })), false, 'friends moved on');
+  assert.equal(await check(table('ZZZZ', ['A', 'B'], { age: 60 * MIN, more: { paused: { by: 'B' } } })), true, 'someone paused it');
+  const seat = o => ({ id: 'B', name: 'B', uid: 'B', token: null, bot: true, ...o }), me = { id: 'A', name: 'A', uid: 'A', token: 'tokA', bot: false };
+  assert.equal(await check(table('ZZZZ', ['A', 'B'], { age: 60 * MIN, more: { members: [me, seat({ left: true })] } })), false, 'friends left, bots cover');
+  assert.equal(await check(table('ZZZZ', ['A', 'B'], { age: 600 * MIN, more: { members: [me, seat({})] } })), true, 'your own bot game keeps for a day');
+  // saves from the old version can be from just before the win: never offered, never replayed
+  const old = table('ZZZZ', ['A', 'B'], { gid: null }); assert.equal(await check(old), false);
+  assert.equal((await say(a, { t: 'restore', snap: old.snap, token: 'tokA' })).fatal, true);
+ assert.equal(await check({ snap }, 'AAAA'), true, 'the room itself beats an old save');
   const over = table('ZZZZ', ['A', 'B'], { more: { game: { phase: 'over' } } }); assert.equal(await check(over), false, 'finished');
 
   // back after a long gap: paused until someone presses Resume. After a quick restart: straight on.

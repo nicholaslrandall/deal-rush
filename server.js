@@ -110,11 +110,13 @@ function unseal(str) {
     return JSON.parse(zlib.inflateSync(Buffer.concat([d.update(b.subarray(28)), d.final()])));
   } catch { return null; }
 }
-// Is a saved game still worth coming back to? Friends' tables go cold after 2 hours without a move, bot games after a day.
+// Is a saved game still worth offering? A bot game you started: for a day. A table with friends: 15 minutes after the last
+// move anyone made (2 hours if someone paused it), also when they all left and bots cover for them.
 const MIN = 60000;
 function alive(r) {
-  if (!r.game || r.game.phase === 'over') return false;
-  return Date.now() - (r.actAt || r.at || 0) < (humans(r).length > 1 ? 120 : 1440) * MIN;
+  if (!r.game || r.game.phase === 'over' || !r.game.gid) return false; // no gid: saved by the old version, which kept games from just before their last move
+  const solo = humans(r).length < 2 && !r.members.some(m => m.left);
+  return Date.now() - (r.actAt || r.at || 0) < (solo ? 1440 : r.paused && r.paused.by ? 120 : 15) * MIN;
 }
 function restoreRoom(data) {
   const room = { code: data.code, host: data.host, settings: data.settings || { timer: 60, speed: 'normal' }, wins: data.wins || {}, games: data.games || 0, luck: data.luck || {},
@@ -196,8 +198,8 @@ function armClock(room) {
 function timeout(room, g, who, key) {
   if (room.game !== g || room.clockKey !== key || g.phase === 'over' || room.paused) return;
   // the clock ran out twice for every player and nobody has touched the game: stop, instead of playing it out by itself
-  room.idle = (room.idle || 0) + 1;
-  if (room.idle > 2 * room.members.filter(m => !m.bot).length) { room.idle = 0; room.paused = { by: '', left: 0 }; g.say('⏸ Paused: nobody was playing', 'big'); return broadcast(room); }
+  room.missed = (room.missed || 0) + 1;
+  if (room.missed > 2 * room.members.filter(m => !m.bot).length) { room.missed = 0; room.paused = { by: '', left: 0 }; g.say('⏸ Paused: nobody was playing', 'big'); return broadcast(room); }
   const pd = g.pending, p = g.P(who.id);
   if (pd && pd.bills) return timeoutTable(room, g);
   g.say(`⏱ ${who.name} ran out of time`, 'big');
@@ -244,7 +246,7 @@ function removeMember(room, who) {
   room.paused = null; startIfReady(room); broadcast(room);
 }
 function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.paused = null;
-  room.members = room.members.filter(m => !m.left); room.ready = {}; room.idle = 0; room.actAt = Date.now(); // a bot that covered for someone who left goes too
+  room.members = room.members.filter(m => !m.left); room.ready = {}; room.missed = 0; room.actAt = Date.now(); // a bot that covered for someone who left goes too
   for (const m of room.members) if (m.auto) { m.bot = false; m.auto = false; }
   if (room.members.length < 2) { room.game = null; return; } // nobody left to play: back to the lobby
   room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot })));
@@ -298,6 +300,7 @@ wss.on('connection', ws => {
     if (m.t === 'restore') {
       const data = unseal(m.snap);
       if (!data || !data.members || !data.members.some(x => x.uid===account.uid && x.token && x.token === m.token)) return err('Room not found', true);
+      if (!rooms.has(data.code) && data.game && data.game.phase !== 'over' && !data.game.gid) return err('That game is over', true); // an old save would play its ending again
       if (!rooms.has(data.code) && humans(data).length > 1 && Date.now() - data.at > 1440 * MIN) return err('Room not found', true);
       const r = rooms.get(data.code) || restoreRoom(data), back = r.members.find(x => x.token === m.token);
       if (!back||back.uid!==account.uid) return err('Room not found', true);
@@ -350,7 +353,7 @@ wss.on('connection', ws => {
       room.game.say(`⏸ ${me.name} paused the game`, 'big'); return broadcast(room);
     }
     if (m.t === 'resume' && room.paused) {
-      room.resumeMs = room.paused.left || null; room.clockKey = null; room.paused = null; room.idle = 0; room.actAt = Date.now();
+      room.resumeMs = room.paused.left || null; room.clockKey = null; room.paused = null; room.missed = 0; room.actAt = Date.now();
       room.game.say(`▶️ ${me.name} resumed the game`, 'big'); return broadcast(room);
     }
     if (m.t === 'autoplay' && room.game && host) { // a bot plays for someone who dropped out
@@ -360,7 +363,7 @@ wss.on('connection', ws => {
     if (m.t === 'reclaim' && me.auto) { me.bot = false; me.auto = false; room.game && room.game.say(`🙋 ${me.name} is back in control`, 'big'); clearTimeout(room.timer); room.timer = null; return broadcast(room); }
     if (m.t === 'resetScores' && host) { room.wins = {}; room.games = 0; room.luck = {}; return broadcast(room); }
     if (m.t === 'chat') { const text = String(m.text || '').trim().slice(0, 160); if (!text) return; chat(room, me, text); return broadcast(room); }
-    if (m.t === 'act' && room.game) { if (room.paused) return err('Game is paused'); if (me.bot) return err('A bot is playing for you. Take back control first.'); const e = room.game.act(me.id, m.move); if (e) err(e); else { room.idle = 0; room.actAt = Date.now(); } return broadcast(room); }
+    if (m.t === 'act' && room.game) { if (room.paused) return err('Game is paused'); if (me.bot) return err('A bot is playing for you. Take back control first.'); const e = room.game.act(me.id, m.move); if (e) err(e); else { room.missed = 0; room.actAt = Date.now(); } return broadcast(room); }
   };
   ws.on('close', () => { if (room) try { broadcast(room); } catch (e) { console.error(e); } });
 });

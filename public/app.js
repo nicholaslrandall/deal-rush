@@ -56,8 +56,8 @@ function stylePicker() {
 }
 
 let roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
-// A saved game is never resumed on its own when the page opens: the player picks Rejoin or Start new.
-// They're only asked once the server says the game is still going (see onopen), so a dead game never comes up.
+// A saved game never gets in the way when the page opens. If the server says it's still going (see onopen), the home page
+// shows a Rejoin card; if not, it's forgotten. Invite and create links always go where they say.
 // (Reconnecting after a dropped connection, while the game is on screen, still happens automatically.)
 let askResume = (() => { try { const s = JSON.parse(localStorage.getItem('dr_session')); return !!(s && s.code); } catch { return false; } })(), inGame = false;
 // A refresh of the tab you were playing in (same tab, same room) reconnects straight away; only old links and new tabs ask.
@@ -129,7 +129,12 @@ function connect() {
     ready();
   };
   const ready = () => {
-    if (askResume && !LEARN) return render(); // a game is saved: ask before doing anything
+    if (startMode && savedLive) { // a Create link while another game is still going: bot games are kept for later, live ones need a yes
+      const s = S.get('dr_session'), snap = S.get('dr_snap');
+      if (!okToLeave()) { startMode = null; return render(); }
+      if (!S.get('dr_competitive') && snap && snap.code === s.code) { S.set('dr_parked', { session: s, snapshot: snap }); S.set('dr_session', null); }
+      return startFromHub();
+    }
     if (startMode && !S.get('dr_parked')) return startFromHub();
     if (S.get('dr_parked')) render();
   };
@@ -171,7 +176,7 @@ function handle(m) {
     if (m.msg === 'Room not found' && s && snap && !restoring) { restoring = true; toast('Restoring your game…'); return send({ t: 'restore', snap, token: s.token }); }
     restoring = false;
     toast(m.msg);
-    if (m.fatal) { S.set('dr_session', null); lobby = null; V = null; history.replaceState(null, '', location.pathname); render(); }
+    if (m.fatal) { if (s && S.get('dr_parked')?.session?.code === s.code) S.set('dr_parked', null); S.set('dr_session', null); lobby = null; V = null; history.replaceState(null, '', location.pathname); render(); }
   }
 }
 function savedSnap(s) { const x = S.get('dr_snap'); return s && x && x.code === s.code ? x.snap : null; }
@@ -357,10 +362,6 @@ function homeHTML() {
        <a href="${esc((S.get('dr_nx') || {}).hub || NEXUS_HUB)}/profile">Edit hero</a></div>`
     : `<input id="name" class="txt" maxlength="16" placeholder="Your name" value="${esc(S.get('dr_name') || '')}" autocomplete="off">
        <a class="nx-cta" href="${NEXUS_HUB}/">✦ Sign in on Nick's Nexus to play as your hero and earn XP</a>`;
-  if (askResume && savedLive && S.get('dr_session')) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
-    ${parkedButton}<div class="panel resume ask"><h3>You left a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}. Jump back in, or leave it and start fresh?</div>
-      <button class="btn primary big" ${on(resumeSaved)}>↩ Rejoin that game</button>
-      <button class="btn" ${on(startNew)}>${startMode === 'create' ? '＋ Start a new room' : '✦ Start a new game'}</button></div></div>`;
   if (roomParam) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
     <div class="panel"><h3>Join room ${esc(roomParam)}</h3>${nameInput}
     <button class="btn primary" ${on(joinFromLink)}>Join game</button>
@@ -370,7 +371,7 @@ function homeHTML() {
     <div class="tag">Collect three sets to win</div>${parkedButton}
     ${savedLive && S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
       <div class="row2"><button class="btn primary" ${on(resumeSaved)}>Rejoin</button>
-      <button class="btn" ${on(() => { dropSaved(); render(); toast('Left that game'); })}>Leave that game</button></div></div>` : ''}
+      <button class="btn" ${on(() => { if (!okToLeave()) return; dropSaved(); render(); toast('Left that game'); })}>Leave that game</button></div></div>` : ''}
     <div class="fan ${fanDealt ? 'instant' : ''}">${(fanDealt = true, fan.map((c, i) => cardHTML(c, '', `style="transform:rotate(${(i - 2) * 9}deg) translateY(${Math.abs(i - 2) * 8}px)"`)).join(''))}</div>
     <div class="panel"><h3>Play vs bots</h3>${nameInput}
       <div class="sublbl">Bots</div>
@@ -378,10 +379,10 @@ function homeHTML() {
       <div class="sublbl">Level</div>
       <div class="chips">${LEVELS.map(([d, t]) => `<button class="chipbtn lvl ${d === botDiff ? 'on' : ''}" aria-pressed="${d === botDiff}" ${on(() => { botDiff = d; S.set('dr_diff', d); keepName(render); })}>${t}</button>`).join('')}</div>
       <div class="hint">${{ easy: 'Easy bots play loose and never say Nope!', normal: 'Normal bots play a solid game.', hard: 'Hard bots watch your sets, save Nope! for big moments and go after the leader.' }[botDiff]}</div>
-      <button class="btn primary" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: botCount, diff: botDiff, start: true }); })}>Play now</button></div>
+      <button class="btn primary" ${on(() => { if (!okToLeave()) return; const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: botCount, diff: botDiff, start: true }); })}>Play now</button></div>
     <button class="btn learn" ${on(() => { location.href = location.pathname + '?mode=learn'; })}>🎓 Learn to play <small>2-minute guided game</small></button>
     <div class="panel"><h3>Play with friends</h3>
-      <button class="btn red" ${on(() => { const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: 0 }); })}>Create a room</button>
+      <button class="btn red" ${on(() => { if (!okToLeave()) return; const n = getName(); dropSaved(); send({ t: 'create', name: n, bots: 0 }); })}>Create a room</button>
       <div class="row"><input id="code" class="txt" maxlength="4" aria-label="Room code" placeholder="CODE" style="text-transform:uppercase;text-align:center;letter-spacing:.2em">
       <button class="btn" ${on(() => { const c = $('#code').value.trim().toUpperCase(); if (c.length === 4) send({ t: 'join', code: c, name: getName() }); else toast('Enter the 4-letter code'); })}>Join</button></div>
       <button class="btn" data-pals>Friends &amp; invites</button></div>
@@ -434,9 +435,10 @@ async function shareLink(url) {
 }
 function startFromHub() { startMode = null; dropSaved(); send({ t: 'create', name: S.get('dr_name') || 'Player', bots: 0, diff: botDiff, start: false }); }
 function resumeSaved() { const s = S.get('dr_session'); askResume = false; startMode = null; if (s) send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' }); }
-function startNew() { if(S.get('dr_competitive') && !confirm('Leave your live game? This forfeits your place and earns no XP.')) return; askResume = false; if (startMode) return startFromHub(); dropSaved(); render(); }
+// Leaving a live game with friends counts as a loss, so ask. Only when the server said it's really still going.
+function okToLeave() { return !savedLive || !S.get('dr_competitive') || confirm('Leave your live game? This forfeits your place and earns no XP.'); }
 function joinFromLink() {
-  if (linkFrom && S.get('dr_competitive') && !confirm('Leave your live game? This forfeits your place and earns no XP.')) return;
+  if (linkFrom && !okToLeave()) return;
   send({ t: 'join', code: roomParam, name: getName() });
 }
 // You're in at the new table, so the old seat can go. A game against bots is kept for later instead.
@@ -1495,7 +1497,7 @@ let zoomSync = () => { };
 // its sealed recovery snapshot so that restarting the game server is harmless.
 function resumeParked(parked) {
   const current=S.get('dr_session');
-  if(current && current.code!==parked.session.code){
+  if(current && savedLive && current.code!==parked.session.code){
     if(!confirm(S.get('dr_competitive')?'Forfeit your current live game to resume the bot game?':'Leave your current table to resume the bot game?'))return;
     dropSaved();
   }

@@ -2,8 +2,16 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-27 · Claude (no more dead-game prompts)
+- **State:** committed locally on `claude/no-dead-prompts`, not pushed. Wait for Nick's OK.
+- **Why:** Nick still got "You left a game in progress" after the last update. Saves made by the old version (from just before the win) counted as live, walked-away tables stayed live for 2 hours, and a table your friends left counted as a bot game for a day.
+- **Changed:** the blocking screen is gone. Home shows a Rejoin card only if the server says the game is going (`alive` in `server.js`): friends 15 minutes after the last move, 2 hours if someone paused, your own bot game a day. Invite and Create links always go straight there. A bot game is kept for later, a live friends' game asks first.
+- **Old saves:** a game without `g.gid` is from the old version and is never offered or restored.
+- **Idle pause:** the room cleanup reset the same counter every minute, so tables never paused at normal speed. It has its own counter now (`room.missed`).
+- **Checked:** all npm test files, 11 saved-game situations in a browser, idle pause with cleanup sped up. Not tried on a real phone.
+
 ## 2026-12-27 · Claude (luck score, end of game, dead games)
-- **State:** committed locally on `claude/end-of-game` (stacked on the wild fix and luck score), not pushed. Wait for Nick's OK.
+- **State:** live since 2026-12-27.
 - **Luck score:** `game.js deal()` records cards nobody chose (opening hand, turn draws, not Payday). `luck.js` turns them into expected wins, `server.js countLuck` adds them up per room, and the end screen shows Deal / Vs luck / Wins. Hidden until the game ends. Matches carry `meta.luck` (chances + card numbers) for later re-tuning with `tools/fit-luck.js`.
 - **Replayed games:** the client kept the last save from before the win. After every server restart an open tab restored it, finished the game again and reported a new win. Now finished games and lobbies are saved too, and each game has one fixed id (`g.gid`).
 - **Idle tables:** pause after two missed clocks per player, or when restored after 3+ minutes. Someone has to press Resume.
@@ -13,7 +21,7 @@ Newest entry first. Every AI adds one when it stops working.
 - **Next:** hub branch `claude/drop-replayed-games` cleans the old records. Isle Rush and Hearthlands may have the same replay bug: not checked.
 
 ## 2026-12-27 · Claude (wilds stay movable on a crowded table)
-- **State:** committed locally, not pushed. Goes out with the entry above.
+- **State:** live since 2026-12-27.
 - **Fixed (`public/table.css`):** the slim layout hid every card row, including the ⇄ row that moves a Wild. Slim now hides only the rows you can't tap.
 - **Checked:** every wild tapped and moved in Chrome on 72 layouts (6 sizes, 2/3/5 players, 4 table sizes): 47 broken before, 1 after. Themed decks fit. npm test files pass, except nexus.test.js, which could not run without `../nicks-nexus`.
 - **Known and left:** 320×568 with 5 players and a 9-card hand: the End turn bar covers your sets (it did before too). Not tried on a real phone.
