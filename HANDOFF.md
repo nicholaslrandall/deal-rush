@@ -2,8 +2,15 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-27 · Claude (move wilds after the third play)
+- **State:** committed locally on `claude/wild-after-third-play`, not pushed. Nick is playing: a push restarts the server, so wait for his OK.
+- **Changed:** Nick asked to be able to switch wilds after the third play. `after()` in `game.js` keeps the turn open when that player has a wild on the table, and they press End turn. Without a wild the turn still ends by itself. Bots just end. New tutorial step "End your turn".
+- **Watch:** with a turn timer on, someone who forgets End turn holds the table until the clock runs out.
+- **Checked:** all npm test files, new `test/wild-after-plays.test.js`, and the move in a browser at 320x568, 375x812, 1366x768 and 1920x1080. Not tried on a real phone.
+- **Idea, not built:** a luck score that also looks at when cards came (last 7 dealt count separately) picked the winner in 68% of 3-player bot games, against 58% for the live one, and still gave a stronger bot an average deal.
+
 ## 2026-12-27 · Claude (no more dead-game prompts)
-- **State:** committed locally on `claude/no-dead-prompts`, not pushed. Wait for Nick's OK.
+- **State:** live since 2026-12-27.
 - **Why:** Nick still got "You left a game in progress" after the last update. Saves made by the old version (from just before the win) counted as live, walked-away tables stayed live for 2 hours, and a table your friends left counted as a bot game for a day.
 - **Changed:** the blocking screen is gone. Home shows a Rejoin card only if the server says the game is going (`alive` in `server.js`): friends 15 minutes after the last move, 2 hours if someone paused, your own bot game a day. Invite and Create links always go straight there. A bot game is kept for later, a live friends' game asks first.
 - **Old saves:** a game without `g.gid` is from the old version and is never offered or restored.

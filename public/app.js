@@ -505,13 +505,14 @@ const DRAW = {
     if (asked()) return askHTML();
     if (!canPlay()) return '';
     const n = V.playsLeft, hint = !LEARN && V.hand.length && !S.get('dr_played') && matchMedia('(pointer: coarse)').matches;
+    if (n <= 0) return `<span class="t-plays">Move a wild or end your turn</span><button class="btn primary" ${on(endTurn)}>End turn</button>`;
     return `<span class="t-plays">${hint ? 'Swipe a card up to play · ' : ''}<b>${n}</b> ${hint ? 'left' : n === 1 ? 'play left' : 'plays left'}</span><button class="btn primary" ${on(endTurn)}>End turn</button>`;
   },
   // phones stack big hands in rows of four, so every card shows its value and name
   hand() {
     const hand = sortHand ? sortCards(V.hand) : V.hand, k = PHONE() ? Math.ceil(hand.length / Math.max(1, Math.ceil(hand.length / 4))) : 99, rows = [];
     for (let i = 0; i < hand.length; i += k) rows.push(hand.slice(i, i + k));
-    const live = canPlay() || asked() || (V.phase === 'discard' && V.turn === myId);
+    const live = (canPlay() && V.playsLeft > 0) || asked() || (V.phase === 'discard' && V.turn === myId);
     return rows.map(r => `<div class="t-row ${live ? 'live' : ''}" style="--n:${r.length}">${r.map(c => cardHTML(c, asked() ? (c.action === 'nope' ? 'pop' : 'off') : '', `${on(() => tapHand(c))} tabindex="0" role="button" aria-label="${esc(handLabel(c))}"`).replace('<div class="inner">', x => x + tipHTML(c))).join('')}</div>`).join('');
   },
   side() { return SIDE() === 'one' ? tabsPanel() : drawer ? `<div class="dback" ${on(() => { drawer = false; render(); })}></div><div class="dpanel">${tabsPanel()}</div>` : ''; },
@@ -618,7 +619,7 @@ function showRules() {
     <p>End with 7 or fewer cards in hand.</p>
     <p><b>Paying:</b> pay from your bank or properties. No change is given. If you can't cover it, you pay everything you have.</p>
     <p><b>Nope!</b> cancels an action against you, and can be countered by another Nope!</p>
-    <p><b>Wilds:</b> tap a wild in your sets on your turn to move it (free).</p></div>
+    <p><b>Wilds:</b> tap a wild in your sets on your turn to move it. It's free, even after your third play.</p></div>
     <div class="opts">${doneBtn('Got it')}</div>`);
 }
 
@@ -663,6 +664,7 @@ function plan() {
   }
   if (asked()) return c.action === 'nope' ? done('Cancel what was played on you', { type: 'respond', nope: true }, 'Play Nope!') : done('Answer first, then play this on your turn', null);
   if (!canPlay()) return done(V.turn === myId ? 'You can play this in a moment' : 'You can play this on your turn', null);
+  if (V.playsLeft <= 0) return done('No plays left. You can still move a wild.', null);
   if (c.type === 'prop') return done(lay(c.colors[0]), { type: 'prop', card: id, color: c.colors[0] }, `Play ${nameFor(c)}`);
   if (c.type === 'wild') {
     const has = c.colors.filter(col => me.sets[col] && !me.complete.includes(col)).sort((a, b) => (COLORS[a].size - me.sets[a].cards.length) - (COLORS[b].size - me.sets[b].cards.length));

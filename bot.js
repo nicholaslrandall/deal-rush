@@ -28,6 +28,7 @@ const keep = c => c.action === 'nope' ? 100 : c.action === 'dealbreaker' ? 90 : 
 // Difficulty: 'easy' plays loosely, 'normal' is the original bot, 'hard' reads the table (see hardMove).
 const LEVELS = ['easy', 'normal', 'hard'];
 function botMove(g, pid, level = 'normal') {
+  if (g.phase === 'play' && g.playsLeft <= 0 && !g.pendingFor(pid)) return { type: 'end' };
   if (level === 'easy') return easyMove(g, pid);
   if (level === 'hard') return hardMove(g, pid);
   return normalMove(g, pid);

@@ -174,7 +174,8 @@ class Game {
   }
   show(p, card, how) { this.seq = (this.seq || 0) + 1; this.lastPlay = { seq: this.seq, by: p.id, card, how }; }
   spend(p, card) { this.show(p, card, 'play'); this.takeHand(p, card.id); this.discard.push(card); this.playsLeft--; }
-  after() { this.checkWin(); if (this.phase === 'over') return; if (!this.pending && this.playsLeft <= 0) this.endTurn(); }
+  // The turn ends by itself after the third play, unless that player has a wild on the table: moving it is free, so they get to do it and end the turn themselves.
+  after() { this.checkWin(); if (this.phase === 'over') return; if (!this.pending && this.playsLeft <= 0 && !Object.values(this.cur.sets).some(s => s.cards.some(c => c.type === 'wild'))) this.endTurn(); }
   endTurn() { if (this.cur.hand.length > 7) { this.phase = 'discard'; return; } this.next(); }
   next() { this.turn = (this.turn + 1) % this.players.length; this.startTurn(); }
 
