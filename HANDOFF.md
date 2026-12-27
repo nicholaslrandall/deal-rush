@@ -2,6 +2,12 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-27 · Claude (wilds stay movable on a crowded table)
+- **State:** committed locally, not pushed. Nick is mid-game: wait for his OK.
+- **Fixed (`public/table.css`):** the slim layout hid every card row, including the ⇄ row that moves a Wild. Slim now hides only the rows you can't tap.
+- **Checked:** every wild tapped and moved in Chrome on 72 layouts (6 sizes, 2/3/5 players, 4 table sizes): 47 broken before, 1 after. Themed decks fit. npm test files pass, except nexus.test.js, which could not run without `../nicks-nexus`.
+- **Known and left:** 320×568 with 5 players and a 9-card hand: the End turn bar covers your sets (it did before too). Not tried on a real phone.
+
 ## 2026-12-24 · Claude (shared links, money by denomination, whole-table rent)
 - **State:** pushed to main; Render deploys it.
 - **Shared links (`?room=CODE`):** never show "You left a game in progress". A link to your own table reopens it; a link to another table shows Join. The old seat is only given up once the new join works: live games warn about the forfeit first, bot games are kept under "Resume paused bot game", and a dead link leaves the saved game alone. Plain visits still ask rejoin or start new.

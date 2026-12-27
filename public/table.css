@@ -59,7 +59,10 @@ body.urgent .tb::after { content: ""; position: absolute; inset: 0; pointer-even
 .set-r .deck-art { flex: none; width: 22px; height: 18px; border-radius: 4px; }
 .set-f { padding: 3px 8px 5px; font: 600 13px/1 Inter, system-ui; color: #cfe4db; }
 .set-f b { font: 800 15px/1 Inter, system-ui; color: #ffe27a; }
-.slim .set-b { display: none; }
+.slim .set-b { display: flex; flex-wrap: wrap; gap: 0 4px; padding-block: 0; }
+.slim .set-r:not([role="button"]) { display: none; }       /* a crowded table drops the card names, but a Wild you can move always stays */
+.slim .set-r[role="button"] { flex: 1 0 28px; justify-content: center; margin: 4px 0 0; container-type: inline-size; }
+@container (max-width: 60px) { .slim .set-r[role="button"] span { display: none; } }
 .slim .set-f { padding-top: 5px; }
 .set.hit, .set-r.hit { outline: 3px solid #ff5a5a; outline-offset: 1px; }
 .set-r.hit { background: #ff5a5a40; }
