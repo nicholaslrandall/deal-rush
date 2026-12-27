@@ -2,6 +2,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { WebSocketServer } = require('ws');
 const { Game } = require('./game');
 const { botMove, choosePay, LEVELS } = require('./bot');
+const { expectedWins } = require('./luck');
 
 const PORT = process.env.PORT || 3000;
 const IS_PROD = !!process.env.RENDER || process.env.NODE_ENV === 'production';
@@ -82,7 +83,9 @@ function reportResult(room, g) {
     const bot = !forfeited.has(p.id) && (!!(m.bot && !m.auto) || (!m.id && p.bot));
     return { name: p.name, place: forfeited.has(p.id) ? ranked.length : i + 1, forfeit: forfeited.has(p.id), bot, diff: bot ? m.diff || "normal" : undefined, nx: bot ? undefined : m.nx || undefined, score: g.completeColors(p).length };
   });
-  const body = JSON.stringify({ game: 'deal-rush', matchId: `${room.code}-${room.games}-${Date.now().toString(36)}`, players, meta: { bots: players.filter(p=>p.bot).map(p=>p.diff), room: room.code, turns: g.turnNo || 0 } });
+  // kept with the match so luck can be totalled or re-tuned later: chance and card numbers, in the same order as `players`
+  const luck = g.luck ? { x: ranked.map(p => +g.luck[p.id].toFixed(3)), dealt: ranked.map(p => p.dealt.map(c => c.slice(1)).join(' ')) } : undefined;
+  const body = JSON.stringify({ game: 'deal-rush', matchId: `${room.code}-${room.games}-${Date.now().toString(36)}`, players, meta: { bots: players.filter(p=>p.bot).map(p=>p.diff), room: room.code, turns: g.turnNo || 0, luck } });
   fetch(NEXUS_URL + '/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + NEXUS_KEY }, body, signal: AbortSignal.timeout(8000) })
     .then(r => { if (!r.ok) console.error('nexus report failed', r.status); })
     .catch(e => console.error('nexus report failed', e.message));
@@ -94,7 +97,7 @@ const SNAP_KEY = process.env.SNAP_KEY ? crypto.createHash('sha256').update(proce
   : NEXUS_KEY ? crypto.createHmac('sha256', NEXUS_KEY).update('deal-rush-snapshot').digest() : crypto.randomBytes(32);
 function seal(room) {
   const g = room.game, plainGame = g ? JSON.parse(JSON.stringify(g)) : null;
-  const data = { v: 1, code: room.code, host: room.host, settings: room.settings, wins: room.wins, games: room.games, chat: (room.chat || []).slice(-60),
+  const data = { v: 1, code: room.code, host: room.host, settings: room.settings, wins: room.wins, games: room.games, luck: room.luck, chat: (room.chat || []).slice(-60),
     paused: room.paused || null, members: room.members.map(({ ws, ...m }) => m), game: plainGame, at: Date.now() };
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', SNAP_KEY, iv);
   const body = Buffer.concat([c.update(zlib.deflateSync(JSON.stringify(data))), c.final()]);
@@ -108,7 +111,7 @@ function unseal(str) {
   } catch { return null; }
 }
 function restoreRoom(data) {
-  const room = { code: data.code, host: data.host, settings: data.settings || { timer: 60, speed: 'normal' }, wins: data.wins || {}, games: data.games || 0,
+  const room = { code: data.code, host: data.host, settings: data.settings || { timer: 60, speed: 'normal' }, wins: data.wins || {}, games: data.games || 0, luck: data.luck || {},
     chat: data.chat || [], paused: data.paused || null, members: data.members.map(m => ({ ...m, ws: null })), timer: null, game: null };
   if (data.game) { room.game = Object.assign(Object.create(Game.prototype), data.game); }
   if (room.paused) room.paused.left = room.paused.left || null;
@@ -128,10 +131,16 @@ function addBot(room, diff) {
 const SPEED = process.env.TEST_FAST_BOTS ? { relaxed: 5, normal: 5, fast: 5 } : { relaxed: 2600, normal: 1800, fast: 1000 }; // TEST_FAST_BOTS: for test/nexus.test.js
 const online = m => !!(m.ws && m.ws.readyState === 1);
 function hostOffline(room) { const h = room.members.find(m => m.id === room.host); return !h || !online(h); }
-function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, wins: room.wins || {}, games: room.games || 0, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, diff: m.bot && !m.auto ? m.diff || 'normal' : undefined, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
+function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, wins: room.wins || {}, games: room.games || 0, luck: room.luck || {}, deal: (room.game && room.game.luck) || null, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, diff: m.bot && !m.auto ? m.diff || 'normal' : undefined, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
+// Luck score: add up each player's wins (w) and the wins their cards were worth (x). Only worked out once a game is over, so it can't give hands away.
+function countLuck(room, g) {
+  g.luck = expectedWins(g); if (!g.luck) return;
+  room.luck = room.luck || {};
+  for (const p of g.players) { const t = room.luck[p.id] || (room.luck[p.id] = { w: 0, x: 0, n: 0 }); t.n++; t.x += g.luck[p.id]; if (p.id === g.winner) t.w++; }
+}
 function broadcast(room) {
   const g = room.game;
-  if (g && g.phase === 'over' && !g.counted && g.winner) { g.counted = true; room.wins = room.wins || {}; room.wins[g.winner] = (room.wins[g.winner] || 0) + 1; room.games = (room.games || 0) + 1; room.paused = null; reportResult(room, g); }
+  if (g && g.phase === 'over' && !g.counted && g.winner) { g.counted = true; room.wins = room.wins || {}; room.wins[g.winner] = (room.wins[g.winner] || 0) + 1; room.games = (room.games || 0) + 1; room.paused = null; countLuck(room, g); reportResult(room, g); }
   if (room.paused) { clearTimeout(room.timer); room.timer = null; clearTimeout(room.clock); room.clock = null; room.deadline = null; }
   else armClock(room);
   const info = roomInfo(room), now = Date.now(), snap = room.game && room.game.phase !== 'over' ? seal(room) : null;
@@ -316,7 +325,7 @@ wss.on('connection', ws => {
       t.bot = true; t.auto = true; room.game.say(`🤖 A bot is now playing for ${t.name}`, 'big'); return broadcast(room);
     }
     if (m.t === 'reclaim' && me.auto) { me.bot = false; me.auto = false; room.game && room.game.say(`🙋 ${me.name} is back in control`, 'big'); clearTimeout(room.timer); room.timer = null; return broadcast(room); }
-    if (m.t === 'resetScores' && host) { room.wins = {}; room.games = 0; return broadcast(room); }
+    if (m.t === 'resetScores' && host) { room.wins = {}; room.games = 0; room.luck = {}; return broadcast(room); }
     if (m.t === 'chat') { const text = String(m.text || '').trim().slice(0, 160); if (!text) return; chat(room, me, text); return broadcast(room); }
     if (m.t === 'act' && room.game) { if (room.paused) return err('Game is paused'); if (me.bot) return err('A bot is playing for you. Take back control first.'); const e = room.game.act(me.id, m.move); if (e) err(e); return broadcast(room); }
   };

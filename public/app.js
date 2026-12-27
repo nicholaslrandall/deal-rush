@@ -522,7 +522,12 @@ function isHost() { const me = lobby.members.find(m => m.id === myId); return lo
 function scoreHTML() {
   if (!lobby.games) return '';
   const rows = lobby.members.map(m => [m, lobby.wins[m.id] || 0]).sort((a, b) => b[1] - a[1]);
-  return `<div class="score"><div class="sh">🏆 Scoreboard · ${lobby.games} game${lobby.games > 1 ? 's' : ''}</div>${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)} ${lvTag(m.id)}</span><b>${n}</b></div>`).join('')}</div>`;
+  const luck = lobby.luck || {}, deal = V && V.winner && lobby.deal, any = rows.some(([m]) => luck[m.id]); // luck: wins compared with what the cards were worth
+  const vs = t => { if (!t) return '–'; const d = Math.round((t.w - t.x) * 100) / 100; return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(2); };
+  const extra = m => !any ? '' : `${deal ? `<em>${deal[m.id] === undefined ? '–' : Math.round(deal[m.id] * 100) + '%'}</em>` : ''}<em class="${luck[m.id] && luck[m.id].w > luck[m.id].x ? 'up' : ''}">${vs(luck[m.id])}</em>`;
+  return `<div class="score"><div class="sh">🏆 Scoreboard · ${lobby.games} game${lobby.games > 1 ? 's' : ''}</div>
+    ${any ? `<div class="sr cols"><span></span>${deal ? '<em>Deal</em>' : ''}<em>Vs luck</em><b>Wins</b></div>` : ''}${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)} ${lvTag(m.id)}</span>${extra(m)}<b>${n}</b></div>`).join('')}
+    ${any ? `<p class="sn">${deal ? '<b>Deal:</b> your chance to win this game with the cards you drew. ' : ''}<b>Vs luck:</b> your wins minus what your cards were worth. Highest played best.</p>` : ''}</div>`;
 }
 function pauseHTML() {
   const p = lobby.paused; if (!p || !V || V.winner) return '';

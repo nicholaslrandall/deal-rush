@@ -54,9 +54,9 @@ function buildDeck() {
 const waitsOn = b => b.stage === 'pay' ? b.targets[b.idx] : b.responder;
 class Game {
   constructor(players) {
-    this.players = players.map(p => ({ id: p.id, name: p.name, bot: !!p.bot, hand: [], bank: [], sets: {} }));
+    this.players = players.map(p => ({ id: p.id, name: p.name, bot: !!p.bot, hand: [], bank: [], sets: {}, dealt: [] }));
     this.deck = shuffle(buildDeck()); this.discard = []; this.log = []; this.fx = []; this.winner = null; this.pending = null;
-    this.players.forEach(p => this.draw(p, 5));
+    this.players.forEach(p => this.deal(p, 5));
     this.turn = Math.floor(Math.random() * this.players.length);
     this.startTurn();
   }
@@ -71,6 +71,8 @@ class Game {
       p.hand.push(this.deck.pop());
     }
   }
+  // A draw nobody chose (opening hand, start of a turn) is remembered for the luck score; Payday's cards are not.
+  deal(p, k) { const n = p.hand.length; this.draw(p, k); if (p.dealt) p.dealt.push(...p.hand.slice(n).map(c => c.id)); } // (games saved before this existed have no `dealt`)
   // Stalemate guard: real games end in ~8 rounds (max ~25 in 2,000 bot sims). If the cards lock up on
   // the table and nobody can finish, end after 60 rounds: most full sets wins, then most money on the table.
   stalemate() {
@@ -79,7 +81,7 @@ class Game {
     this.winner = best.id; this.phase = 'over'; this.pending = null;
     this.say(`⏱️ The deck locked up after 60 rounds — ${best.name} wins on full sets and table value!`, 'big');
   }
-  startTurn() { if ((this.turnNo || 0) >= 60 * this.players.length) return this.stalemate(); this.turnNo = (this.turnNo || 0) + 1; const p = this.cur; this.draw(p, p.hand.length ? 2 : 5); this.playsLeft = 3; this.phase = 'play'; this.say(`${p.name}'s turn`, 'turn'); }
+  startTurn() { if ((this.turnNo || 0) >= 60 * this.players.length) return this.stalemate(); this.turnNo = (this.turnNo || 0) + 1; const p = this.cur; this.deal(p, p.hand.length ? 2 : 5); this.playsLeft = 3; this.phase = 'play'; this.say(`${p.name}'s turn`, 'turn'); }
   group(p, c) { return p.sets[c] || (p.sets[c] = { cards: [], house: null, hotel: null }); }
   complete(p, c) { const g = Object.hasOwn(COLORS, c) && p.sets[c]; return !!g && g.cards.length >= COLORS[c].size && g.cards.some(x => !x.any); }
   completeColors(p) { return ALL.filter(c => this.complete(p, c)); }
@@ -333,4 +335,4 @@ class Game {
   }
 }
 
-module.exports = { Game, COLORS, ALL, ACTIONS, sum };
+module.exports = { Game, COLORS, ALL, ACTIONS, sum, buildDeck };

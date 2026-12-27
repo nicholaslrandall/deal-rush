@@ -292,6 +292,14 @@ body.robbed #app{animation:robbed 1.8s}
 .score .sr{display:flex;justify-content:space-between;padding:5px 2px;font-size:16px;font-weight:700;border-top:1px solid rgba(255,255,255,.06)}
 .score .sr.me{color:var(--gold)}
 .score .sr b{font-family:'Archivo Black';font-size:18px}
+.score .sr{align-items:center;gap:8px}
+.score .sr span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.score .sr em{flex:none;width:58px;font-style:normal;text-align:right;font-variant-numeric:tabular-nums;color:#d6e8df}
+.score .sr em.up{color:#6ee79b}
+.score .sr b{flex:none;min-width:40px;text-align:right}
+.score .sr.cols{border:0;padding:0 2px}
+.score .sr.cols :is(em,b){font:700 13px/1.2 Inter,system-ui;color:#cfe4db;white-space:nowrap}
+.score .sn{margin:8px 2px 2px;font:500 13px/1.35 Inter,system-ui;color:#cfe4db}
 .keys{font-size:13px;color:#9fbfb2;text-align:center;padding:6px 0}
 .keys kbd{display:inline-block;min-width:20px;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.12);border-bottom:2px solid rgba(0,0,0,.4);font:800 12px Inter;color:#fff}
 em.off{font-style:normal;font-size:11px;font-weight:900;color:#ff8a8a;margin-left:6px;text-transform:uppercase}
