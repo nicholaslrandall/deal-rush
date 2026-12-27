@@ -85,7 +85,7 @@ function reportResult(room, g) {
   });
   // kept with the match so luck can be totalled or re-tuned later: chance and card numbers, in the same order as `players`
   const luck = g.luck ? { x: ranked.map(p => +g.luck[p.id].toFixed(3)), dealt: ranked.map(p => p.dealt.map(c => c.slice(1)).join(' ')) } : undefined;
-  const body = JSON.stringify({ game: 'deal-rush', matchId: `${room.code}-${room.games}-${Date.now().toString(36)}`, players, meta: { bots: players.filter(p=>p.bot).map(p=>p.diff), room: room.code, turns: g.turnNo || 0, luck } });
+  const body = JSON.stringify({ game: 'deal-rush', matchId: `${room.code}-${room.games}-${g.gid || 'old'}`, players, meta: { bots: players.filter(p=>p.bot).map(p=>p.diff), room: room.code, turns: g.turnNo || 0, luck } });
   fetch(NEXUS_URL + '/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + NEXUS_KEY }, body, signal: AbortSignal.timeout(8000) })
     .then(r => { if (!r.ok) console.error('nexus report failed', r.status); })
     .catch(e => console.error('nexus report failed', e.message));
@@ -98,7 +98,7 @@ const SNAP_KEY = process.env.SNAP_KEY ? crypto.createHash('sha256').update(proce
 function seal(room) {
   const g = room.game, plainGame = g ? JSON.parse(JSON.stringify(g)) : null;
   const data = { v: 1, code: room.code, host: room.host, settings: room.settings, wins: room.wins, games: room.games, luck: room.luck, chat: (room.chat || []).slice(-60),
-    paused: room.paused || null, members: room.members.map(({ ws, ...m }) => m), game: plainGame, at: Date.now() };
+    paused: room.paused || null, ready: room.ready || {}, actAt: room.actAt || 0, members: room.members.map(({ ws, ...m }) => m), game: plainGame, at: Date.now() };
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', SNAP_KEY, iv);
   const body = Buffer.concat([c.update(zlib.deflateSync(JSON.stringify(data))), c.final()]);
   return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64');
@@ -110,11 +110,19 @@ function unseal(str) {
     return JSON.parse(zlib.inflateSync(Buffer.concat([d.update(b.subarray(28)), d.final()])));
   } catch { return null; }
 }
+// Is a saved game still worth coming back to? Friends' tables go cold after 2 hours without a move, bot games after a day.
+const MIN = 60000;
+function alive(r) {
+  if (!r.game || r.game.phase === 'over') return false;
+  return Date.now() - (r.actAt || r.at || 0) < (humans(r).length > 1 ? 120 : 1440) * MIN;
+}
 function restoreRoom(data) {
   const room = { code: data.code, host: data.host, settings: data.settings || { timer: 60, speed: 'normal' }, wins: data.wins || {}, games: data.games || 0, luck: data.luck || {},
-    chat: data.chat || [], paused: data.paused || null, members: data.members.map(m => ({ ...m, ws: null })), timer: null, game: null };
+    chat: data.chat || [], paused: data.paused || null, ready: data.ready || {}, actAt: data.actAt || data.at, members: data.members.map(m => ({ ...m, ws: null })), timer: null, game: null };
   if (data.game) { room.game = Object.assign(Object.create(Game.prototype), data.game); }
   if (room.paused) room.paused.left = room.paused.left || null;
+  // a quick restart carries straight on; after a longer gap the table waits for someone to press Resume
+  else if (room.game && room.game.phase !== 'over' && Date.now() - data.at > 3 * MIN) room.paused = { by: '', left: 0 };
   rooms.set(room.code, room);
   if (room.game) room.game.say('🔄 Server updated — game restored', 'big');
   return room;
@@ -131,7 +139,7 @@ function addBot(room, diff) {
 const SPEED = process.env.TEST_FAST_BOTS ? { relaxed: 5, normal: 5, fast: 5 } : { relaxed: 2600, normal: 1800, fast: 1000 }; // TEST_FAST_BOTS: for test/nexus.test.js
 const online = m => !!(m.ws && m.ws.readyState === 1);
 function hostOffline(room) { const h = room.members.find(m => m.id === room.host); return !h || !online(h); }
-function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, wins: room.wins || {}, games: room.games || 0, luck: room.luck || {}, deal: (room.game && room.game.luck) || null, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, diff: m.bot && !m.auto ? m.diff || 'normal' : undefined, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
+function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, ready: Object.keys(room.ready || {}), wins: room.wins || {}, games: room.games || 0, luck: room.luck || {}, deal: (room.game && room.game.luck) || null, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, left: !!m.left, diff: m.bot && !m.auto ? m.diff || 'normal' : undefined, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
 // Luck score: add up each player's wins (w) and the wins their cards were worth (x). Only worked out once a game is over, so it can't give hands away.
 function countLuck(room, g) {
   g.luck = expectedWins(g); if (!g.luck) return;
@@ -143,7 +151,7 @@ function broadcast(room) {
   if (g && g.phase === 'over' && !g.counted && g.winner) { g.counted = true; room.wins = room.wins || {}; room.wins[g.winner] = (room.wins[g.winner] || 0) + 1; room.games = (room.games || 0) + 1; room.paused = null; countLuck(room, g); reportResult(room, g); }
   if (room.paused) { clearTimeout(room.timer); room.timer = null; clearTimeout(room.clock); room.clock = null; room.deadline = null; }
   else armClock(room);
-  const info = roomInfo(room), now = Date.now(), snap = room.game && room.game.phase !== 'over' ? seal(room) : null;
+  const info = roomInfo(room), now = Date.now(), snap = seal(room); // finished games and lobbies too: an older snapshot would bring a finished game back to life
   for (const m of room.members) if (m.ws && m.ws.readyState === 1)
     m.ws.send(JSON.stringify({ t: 'state', now, room: info, snap, game: room.game ? { ...room.game.view(m.id), deadline: room.deadline || null } : null }));
   scheduleBots(room);
@@ -187,6 +195,9 @@ function armClock(room) {
 }
 function timeout(room, g, who, key) {
   if (room.game !== g || room.clockKey !== key || g.phase === 'over' || room.paused) return;
+  // the clock ran out twice for every player and nobody has touched the game: stop, instead of playing it out by itself
+  room.idle = (room.idle || 0) + 1;
+  if (room.idle > 2 * room.members.filter(m => !m.bot).length) { room.idle = 0; room.paused = { by: '', left: 0 }; g.say('⏸ Paused: nobody was playing', 'big'); return broadcast(room); }
   const pd = g.pending, p = g.P(who.id);
   if (pd && pd.bills) return timeoutTable(room, g);
   g.say(`⏱ ${who.name} ran out of time`, 'big');
@@ -230,10 +241,17 @@ function removeMember(room, who) {
   else room.members = room.members.filter(x => x !== who);
   if (room.host === who.id) { const h = room.members.find(x => !x.bot); if (h) room.host = h.id; }
   if (!room.members.some(x => !x.bot)) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.game = null; rooms.delete(room.code); return; }
-  room.paused = null; broadcast(room);
+  room.paused = null; startIfReady(room); broadcast(room);
 }
 function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClock(room); room.paused = null;
-  for (const m of room.members) if (m.auto) { m.bot = false; m.auto = false; } room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot }))); }
+  room.members = room.members.filter(m => !m.left); room.ready = {}; room.idle = 0; room.actAt = Date.now(); // a bot that covered for someone who left goes too
+  for (const m of room.members) if (m.auto) { m.bot = false; m.auto = false; }
+  if (room.members.length < 2) { room.game = null; return; } // nobody left to play: back to the lobby
+  room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot })));
+  room.game.gid = Date.now().toString(36); } // one id per game, so a game brought back by a restart can never be reported twice
+// After a game everyone says they're ready, and the next one starts by itself once all of them have.
+const humans = room => room.members.filter(m => !m.left && (!m.bot || m.auto));
+function startIfReady(room) { if (room.game && room.game.phase === 'over' && humans(room).length && humans(room).every(m => room.ready && room.ready[m.id])) startGame(room); }
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 }); // the biggest real message is a room snapshot (about 10 KB)
 const MAX_ROOMS = 3000;
@@ -255,7 +273,7 @@ wss.on('connection', ws => {
   });
   const handle = m => {
     const account = require('./admission')(m.access,'deal-rush') || (!NEXUS_KEY && !IS_PROD ? { uid: 'local', name: cleanName(m.name || 'Player'), nx: null } : null);
-    if (['create','join','restore','leave'].includes(m.t) && !account) return err('Sign in again at Nick’s Nexus to play.');
+    if (['create','join','restore','leave','check'].includes(m.t) && !account) return err('Sign in again at Nick’s Nexus to play.');
     const card = cleanCard(m.card), nx = account?.nx, name = cleanName(account?.name);
     if(card)card.name=name;
     if (m.t === 'create') {
@@ -269,21 +287,25 @@ wss.on('connection', ws => {
     }
     if (m.t === 'join') {
       const r = rooms.get(String(m.code || '').toUpperCase()); if (!r) return err('Room not found', true);
-      const back = m.token && r.members.find(x => x.token === m.token);
+      const back = (m.token && r.members.find(x => x.token === m.token)) || r.members.find(x => x.uid === account.uid && x.token && !x.left); // signed in is enough: an invite link gives you your own seat back
       if (back && back.uid !== account.uid) return err('This seat belongs to another account.',true);
       if (back) { room = r; me = back; me.ws = ws; if (nx) { me.nx = nx; me.card = card; } joined(); return broadcast(room); }
       if (r.game && r.game.phase !== 'over') return err('That game already started', true);
       if (r.members.length >= 5) return err('Room is full (5 max)', true);
-      if(r.members.some(x=>x.uid===account.uid))return err('You already have a seat.');
       room = r; me = { id: id(), token: id() + id(), uid:account.uid, name, ws, nx, card }; room.members.push(me); joined();
       return broadcast(room);
     }
     if (m.t === 'restore') {
       const data = unseal(m.snap);
       if (!data || !data.members || !data.members.some(x => x.uid===account.uid && x.token && x.token === m.token)) return err('Room not found', true);
+      if (!rooms.has(data.code) && humans(data).length > 1 && Date.now() - data.at > 1440 * MIN) return err('Room not found', true);
       const r = rooms.get(data.code) || restoreRoom(data), back = r.members.find(x => x.token === m.token);
       if (!back||back.uid!==account.uid) return err('Room not found', true);
       room = r; me = back; me.ws = ws; joined(); return broadcast(room);
+    }
+    if (m.t === 'check') { // a page opening with a saved game asks whether it's still going, before offering it
+      const r = rooms.get(String(m.code || '').toUpperCase()) || unseal(m.snap), mine = r && r.code === m.code && m.token && r.members.some(x => x.token === m.token && x.uid === account.uid);
+      return ws.send(JSON.stringify({ t: 'check', code: m.code, alive: !!mine && alive(r) }));
     }
     if (m.t === 'leave') {
       const r = rooms.get(String(m.code || '').toUpperCase()), who = r && m.token && r.members.find(x => x.token === m.token);
@@ -302,7 +324,18 @@ wss.on('connection', ws => {
     if (m.t === 'removeBot' && host && lobby) { const i = room.members.map(x => x.bot).lastIndexOf(true); if (i >= 0) room.members.splice(i, 1); return broadcast(room); }
     if (m.t === 'kick' && host && lobby) { const out = room.members.find(x => x.id === m.id && x.id !== me.id); if (out && online(out)) out.ws.send(JSON.stringify({ t: 'error', msg: 'The host removed you from the room', fatal: true })); room.members = room.members.filter(x => x.id !== m.id || x.id === me.id); return broadcast(room); }
     if (m.t === 'start' && host && lobby) { if (room.members.length < 2) return err('Need at least 2 players'); startGame(room); return broadcast(room); }
-    if (m.t === 'rematch' && host && room.game) { startGame(room); room.game.say(`🔄 ${me.name} restarted the game`, 'big'); return broadcast(room); }
+    if (m.t === 'ready' && room.game && room.game.phase === 'over') {
+      room.ready = room.ready || {}; if (room.ready[me.id]) delete room.ready[me.id]; else room.ready[me.id] = true;
+      startIfReady(room); return broadcast(room);
+    }
+    if (m.t === 'startReady' && host && room.game && room.game.phase === 'over') { // go without the people who aren't answering
+      const out = humans(room).filter(x => !(room.ready || {})[x.id]);
+      if (room.members.filter(x => !x.left).length - out.length < 2) return err('Need at least 2 players');
+      for (const x of out) if (online(x)) x.ws.send(JSON.stringify({ t: 'error', msg: 'The next game started without you. Ask for a new invite when it ends.', fatal: true }));
+      room.members = room.members.filter(x => !out.includes(x)); if (!room.members.some(x => x.id === room.host)) room.host = me.id;
+      startGame(room); return broadcast(room);
+    }
+    if (m.t === 'rematch' && host && room.game) { startGame(room); if (room.game) room.game.say(`🔄 ${me.name} restarted the game`, 'big'); return broadcast(room); }
     if (m.t === 'settings' && host) {
       if ([0, 20, 30, 40, 60, 90].includes(m.timer)) room.settings.timer = m.timer;
       if (Object.hasOwn(SPEED, m.speed)) room.settings.speed = m.speed;
@@ -317,7 +350,7 @@ wss.on('connection', ws => {
       room.game.say(`⏸ ${me.name} paused the game`, 'big'); return broadcast(room);
     }
     if (m.t === 'resume' && room.paused) {
-      room.resumeMs = room.paused.left || null; room.clockKey = null; room.paused = null;
+      room.resumeMs = room.paused.left || null; room.clockKey = null; room.paused = null; room.idle = 0; room.actAt = Date.now();
       room.game.say(`▶️ ${me.name} resumed the game`, 'big'); return broadcast(room);
     }
     if (m.t === 'autoplay' && room.game && host) { // a bot plays for someone who dropped out
@@ -327,7 +360,7 @@ wss.on('connection', ws => {
     if (m.t === 'reclaim' && me.auto) { me.bot = false; me.auto = false; room.game && room.game.say(`🙋 ${me.name} is back in control`, 'big'); clearTimeout(room.timer); room.timer = null; return broadcast(room); }
     if (m.t === 'resetScores' && host) { room.wins = {}; room.games = 0; room.luck = {}; return broadcast(room); }
     if (m.t === 'chat') { const text = String(m.text || '').trim().slice(0, 160); if (!text) return; chat(room, me, text); return broadcast(room); }
-    if (m.t === 'act' && room.game) { if (room.paused) return err('Game is paused'); if (me.bot) return err('A bot is playing for you. Take back control first.'); const e = room.game.act(me.id, m.move); if (e) err(e); return broadcast(room); }
+    if (m.t === 'act' && room.game) { if (room.paused) return err('Game is paused'); if (me.bot) return err('A bot is playing for you. Take back control first.'); const e = room.game.act(me.id, m.move); if (e) err(e); else { room.idle = 0; room.actAt = Date.now(); } return broadcast(room); }
   };
   ws.on('close', () => { if (room) try { broadcast(room); } catch (e) { console.error(e); } });
 });

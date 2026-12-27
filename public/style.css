@@ -319,6 +319,13 @@ em.off{font-style:normal;font-size:11px;font-weight:900;color:#ff8a8a;margin-lef
 .dtag.hard{background:#e03131}
 button.dtag{cursor:pointer;font-size:11px;padding:4px 8px}
 a.opt{text-decoration:none;color:inherit}
+.opt.go{justify-content:center;text-align:center}
+.opt.go.on{background:#1f7a43;color:#fff}
+.endrow{display:flex;gap:8px}
+.endrow .opt{flex:1;justify-content:center;white-space:nowrap;padding-inline:8px}
+.rdy{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.rdy span{padding:6px 12px;border-radius:999px;background:#ffffff1a;color:#d6e8df;font:700 15px/1.2 Inter,system-ui}
+.rdy .on{background:#1f7a43;color:#fff}
 /* ---------- Learn to play: coach card + highlight ring ---------- */
 .tut-coach{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:70;width:min(460px,calc(100vw - 20px));background:#fffdf5;color:#1b1b1b;border-radius:18px;padding:14px 16px 12px;box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 0 3px #ffcf3f;transition:top .25s ease}
 .tut-coach.docked{top:8px!important}

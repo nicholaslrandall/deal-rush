@@ -2,8 +2,18 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-27 · Claude (luck score, end of game, dead games)
+- **State:** committed locally on `claude/end-of-game` (stacked on the wild fix and luck score), not pushed. Wait for Nick's OK.
+- **Luck score:** `game.js deal()` records cards nobody chose (opening hand, turn draws, not Payday). `luck.js` turns them into expected wins, `server.js countLuck` adds them up per room, and the end screen shows Deal / Vs luck / Wins. Hidden until the game ends. Matches carry `meta.luck` (chances + card numbers) for later re-tuning with `tools/fit-luck.js`.
+- **Replayed games:** the client kept the last save from before the win. After every server restart an open tab restored it, finished the game again and reported a new win. Now finished games and lobbies are saved too, and each game has one fixed id (`g.gid`).
+- **Idle tables:** pause after two missed clocks per player, or when restored after 3+ minutes. Someone has to press Resume.
+- **End screen:** everyone taps Ready, and the next game starts when all have. The host can start without the rest (they are removed). Bots covering for people who left are dropped before the next game; they used to stay and count as another forfeit for that person.
+- **Saved games:** a new page asks the server (`check`) before offering a rejoin. Cold after 2 hours (friends) or a day (bots). An invite link gives a signed-in player their own seat back.
+- **Checked:** all npm test files, new `test/luck.test.js` and `test/endgame.test.js`, and three browser players at 375x812, 320x568, 1366x768. Not tried on a real phone.
+- **Next:** hub branch `claude/drop-replayed-games` cleans the old records. Isle Rush and Hearthlands may have the same replay bug: not checked.
+
 ## 2026-12-27 · Claude (wilds stay movable on a crowded table)
-- **State:** committed locally, not pushed. Nick is mid-game: wait for his OK.
+- **State:** committed locally, not pushed. Goes out with the entry above.
 - **Fixed (`public/table.css`):** the slim layout hid every card row, including the ⇄ row that moves a Wild. Slim now hides only the rows you can't tap.
 - **Checked:** every wild tapped and moved in Chrome on 72 layouts (6 sizes, 2/3/5 players, 4 table sizes): 47 broken before, 1 after. Themed decks fit. npm test files pass, except nexus.test.js, which could not run without `../nicks-nexus`.
 - **Known and left:** 320×568 with 5 players and a 9-card hand: the End turn bar covers your sets (it did before too). Not tried on a real phone.

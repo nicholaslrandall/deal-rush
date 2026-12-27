@@ -57,12 +57,13 @@ function stylePicker() {
 
 let roomParam = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 // A saved game is never resumed on its own when the page opens: the player picks Rejoin or Start new.
+// They're only asked once the server says the game is still going (see onopen), so a dead game never comes up.
 // (Reconnecting after a dropped connection, while the game is on screen, still happens automatically.)
 let askResume = (() => { try { const s = JSON.parse(localStorage.getItem('dr_session')); return !!(s && s.code); } catch { return false; } })(), inGame = false;
 // A refresh of the tab you were playing in (same tab, same room) reconnects straight away; only old links and new tabs ask.
 try { const s = JSON.parse(localStorage.getItem('dr_session')), live = sessionStorage.getItem('dr_live'); if (s && s.code && live === s.code && (!roomParam || roomParam === s.code) && !/mode=/.test(location.search)) { askResume = false; inGame = true; roomParam = ''; } } catch { }
 // A shared link says where to go, so it never asks: your own table opens straight away, any other table shows its Join screen.
-let linkFrom = null; // the saved game you still have while joining another table from a link
+let savedLive = false, linkFrom = null; // the saved game you still have while joining another table from a link
 if (askResume && roomParam) {
   const s = JSON.parse(localStorage.getItem('dr_session')); askResume = false;
   if (s.code === roomParam) { inGame = true; roomParam = ''; } else linkFrom = s;
@@ -124,16 +125,25 @@ function connect() {
   ws.onopen = () => {
     const s = S.get('dr_session');
     if (inGame && s) return send({ t: 'join', code: s.code, token: s.token, name: S.get('dr_name') || 'Player' }); // connection dropped mid-game
+    if ((askResume || linkFrom) && !savedLive && s && !LEARN) return send({ t: 'check', code: s.code, token: s.token, snap: savedSnap(s) }); // is the saved game still going?
+    ready();
+  };
+  const ready = () => {
     if (askResume && !LEARN) return render(); // a game is saved: ask before doing anything
     if (startMode && !S.get('dr_parked')) return startFromHub();
     if (S.get('dr_parked')) render();
   };
-  ws.onmessage = e => handle(JSON.parse(e.data));
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data); if (m.t !== 'check') return handle(m);
+    savedLive = m.alive;
+    if (!m.alive) { askResume = false; linkFrom = null; S.set('dr_session', null); S.set('dr_competitive', false); S.set('dr_snap', null); } // over or abandoned: forget it
+    ready(); if (!lobby) keepName(render);
+  };
   ws.onclose = () => setTimeout(connect, 1200);
 }
 function send(m) {
   if (LEARN) return tutSend(m);
-  if(['create','join','restore','leave'].includes(m.t))m.access=window.NexusAccess;
+  if(['create','join','restore','leave','check'].includes(m.t))m.access=window.NexusAccess;
   if ((m.t === 'create' || m.t === 'join') && S.get('dr_nx')) { m.nx = S.get('dr_nx').t; if (nxCard) m.card = { name: nxCard.name, level: nxCard.level, avatar: nxCard.avatar }; }
   if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; }
   toast('Reconnecting…'); return false;
@@ -157,13 +167,14 @@ function handle(m) {
   else if (m.t === 'error') {
     if (sent) { sent = null; marks(); } // that play was refused: the card goes back
     // server restarted (e.g. an update): bring our game back from the sealed snapshot
-    saveSnap(); const s = S.get('dr_session'), snap = (() => { try { return JSON.parse(localStorage.getItem('dr_snap')); } catch { return null; } })();
-    if (m.msg === 'Room not found' && s && snap && snap.code === s.code && !restoring) { restoring = true; toast('Restoring your game…'); return send({ t: 'restore', snap: snap.snap, token: s.token }); }
+    saveSnap(); const s = S.get('dr_session'), snap = savedSnap(s);
+    if (m.msg === 'Room not found' && s && snap && !restoring) { restoring = true; toast('Restoring your game…'); return send({ t: 'restore', snap, token: s.token }); }
     restoring = false;
     toast(m.msg);
     if (m.fatal) { S.set('dr_session', null); lobby = null; V = null; history.replaceState(null, '', location.pathname); render(); }
   }
 }
+function savedSnap(s) { const x = S.get('dr_snap'); return s && x && x.code === s.code ? x.snap : null; }
 let toastT; function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
 
 // ---------- card rendering ----------
@@ -346,7 +357,7 @@ function homeHTML() {
        <a href="${esc((S.get('dr_nx') || {}).hub || NEXUS_HUB)}/profile">Edit hero</a></div>`
     : `<input id="name" class="txt" maxlength="16" placeholder="Your name" value="${esc(S.get('dr_name') || '')}" autocomplete="off">
        <a class="nx-cta" href="${NEXUS_HUB}/">✦ Sign in on Nick's Nexus to play as your hero and earn XP</a>`;
-  if (askResume && S.get('dr_session')) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
+  if (askResume && savedLive && S.get('dr_session')) return `<div class="home">${hubBtn()}<div class="logo">DEAL<span>RUSH</span></div>
     ${parkedButton}<div class="panel resume ask"><h3>You left a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}. Jump back in, or leave it and start fresh?</div>
       <button class="btn primary big" ${on(resumeSaved)}>↩ Rejoin that game</button>
       <button class="btn" ${on(startNew)}>${startMode === 'create' ? '＋ Start a new room' : '✦ Start a new game'}</button></div></div>`;
@@ -357,7 +368,7 @@ function homeHTML() {
   return `<div class="home">${hubBtn()}
     <div class="logo">DEAL<span>RUSH</span></div>
     <div class="tag">Collect three sets to win</div>${parkedButton}
-    ${S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
+    ${savedLive && S.get('dr_session') ? `<div class="panel resume"><h3>You have a game in progress</h3><div class="sub">Room ${esc(S.get('dr_session').code)}</div>
       <div class="row2"><button class="btn primary" ${on(resumeSaved)}>Rejoin</button>
       <button class="btn" ${on(() => { dropSaved(); render(); toast('Left that game'); })}>Leave that game</button></div></div>` : ''}
     <div class="fan ${fanDealt ? 'instant' : ''}">${(fanDealt = true, fan.map((c, i) => cardHTML(c, '', `style="transform:rotate(${(i - 2) * 9}deg) translateY(${Math.abs(i - 2) * 8}px)"`)).join(''))}</div>
@@ -531,7 +542,7 @@ function scoreHTML() {
 }
 function pauseHTML() {
   const p = lobby.paused; if (!p || !V || V.winner) return '';
-  return `<div class="pause"><div class="pbox"><div class="pic">⏸</div><h2>Paused</h2><div class="sub">${esc(p.by)} paused the game${p.left ? ` · ${Math.ceil(p.left / 1000)}s left on the clock` : ''}</div>
+  return `<div class="pause"><div class="pbox"><div class="pic">⏸</div><h2>Paused</h2><div class="sub">${p.by ? `${esc(p.by)} paused the game` : 'Nobody was playing, so the table is waiting for you.'}${p.left ? ` · ${Math.ceil(p.left / 1000)}s left on the clock` : ''}</div>
     <button class="btn primary big" ${on(() => send({ t: 'resume' }))}>▶ Resume</button>
     <div class="prow"><button class="btn" ${on(showMenu)}>☰ Menu</button>${WIDE() ? '' : `<button class="btn" ${on(openChat)}>💬 Chat</button>`}</div>
     ${scoreHTML()}</div></div>`;
@@ -560,11 +571,14 @@ function promptHTML() {
   if (lobby.paused && !V.winner) return pauseHTML();
   const pd = V.pending, me = mine();
   if (V.winner) {
-    const host = isHost(), w = V.winner === myId;
+    const host = isHost(), w = V.winner === myId, people = lobby.members.filter(m => !m.left && (!m.bot || m.auto)), up = new Set(lobby.ready), me = up.has(myId), wait = people.filter(m => !up.has(m.id));
+    const seats = lobby.members.filter(m => !m.left).length - wait.length, solo = people.length < 2;
     return `<div class="prompt"><div class="sheet winner"><div class="trophy">${w ? '🏆' : '🎲'}</div><h2>${w ? 'You win!' : esc(nameOf(V.winner)) + ' wins!'}</h2>
       <div class="sub">${V.players.some(p => p.id === V.winner && p.complete.length >= 3) ? 'Three complete property sets.' : 'The deck locked up, so most full sets and table value wins.'}</div>${scoreHTML()}<div class="opts">
-      ${host ? `<button class="opt primary" ${on(() => send({ t: 'rematch' }))}>Play again</button><button class="opt" ${on(() => send({ t: 'lobby' }))}>Back to lobby</button>` : '<div class="hint">Waiting for the host…</div>'}
-      <button class="opt" ${on(leave)}>Leave</button><a class="opt" href="${esc(hubUrl())}">🏠 Back to Nick's Nexus</a></div></div></div>`;
+      ${solo ? '' : `<div class="rdy" role="status">${people.map(m => `<span class="${up.has(m.id) ? 'on' : ''}">${up.has(m.id) ? '✓' : '…'} ${esc(m.id === myId ? 'You' : m.name)}${m.online || up.has(m.id) ? '' : ' (away)'}</span>`).join('')}</div>`}
+      <button class="opt primary go ${me ? 'on' : ''}" aria-pressed="${me}" ${on(() => send({ t: 'ready' }))}>${solo ? 'Play again' : me ? `✓ Ready. Waiting for ${esc(wait.map(m => m.name).join(' and '))}` : 'Ready to play again'}</button>
+      ${host && me && wait.length && seats > 1 ? `<button class="opt go" ${on(() => send({ t: 'startReady' }))}>Start without ${esc(wait.map(m => m.name).join(' and '))}</button>` : ''}
+      <div class="endrow">${host ? `<button class="opt" ${on(() => send({ t: 'lobby' }))}>Lobby</button>` : ''}<button class="opt" ${on(leave)}>Leave</button><a class="opt" href="${esc(hubUrl())}">🏠 Nexus</a></div></div></div></div>`;
   }
   if (!pd || pd.stage !== 'pay' || pd.targets[pd.idx] !== myId) return '';
   const key = pd.uid + '-' + pd.idx; if (key !== payKey) { payKey = key; paySel = new Set(); }
@@ -1214,7 +1228,7 @@ function tutReset() {
   const name = (nxCard && nxCard.name) || S.get('dr_name') || 'You';
   TUT.g = DR_TUTORIAL.setup(DR_ENGINE, { you: name }); TUT.i = 0; TUT.max = 0; TUT.seen = {};
   myId = DR_TUTORIAL.YOU; lastSeq = 0; lastTurn = null; lastWinner = null; firstPaint = true; seen = new Set(); prevBank = {}; prevSets = {}; lastFx = null; prevDeck = null;
-  lobby = { code: 'LEARN', host: myId, hostOffline: false, settings: { timer: 0, speed: 'normal' }, paused: null, wins: {}, games: 0, chat: [],
+  lobby = { code: 'LEARN', host: myId, hostOffline: false, settings: { timer: 0, speed: 'normal' }, paused: null, wins: {}, games: 0, ready: [], chat: [],
     members: [{ id: myId, name, bot: false, online: true, card: nxCard ? { name: nxCard.name, level: nxCard.level, avatar: nxCard.avatar } : null },
       { id: DR_TUTORIAL.AVA, name: 'Ava', bot: true, online: true }] };
   tutSync();
