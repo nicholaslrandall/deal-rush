@@ -2,7 +2,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { WebSocketServer } = require('ws');
 const { Game } = require('./game');
 const { botMove, choosePay, LEVELS } = require('./bot');
-const { expectedWins } = require('./luck'), { luckyWins } = require('./odds');
+const { expectedWins } = require('./luck'), { luckyWins, story, PARTS } = require('./odds');
 
 const PORT = process.env.PORT || 3000;
 const IS_PROD = !!process.env.RENDER || process.env.NODE_ENV === 'production';
@@ -83,9 +83,10 @@ function reportResult(room, g) {
     const bot = !forfeited.has(p.id) && (!!(m.bot && !m.auto) || (!m.id && p.bot));
     return { name: p.name, place: forfeited.has(p.id) ? ranked.length : i + 1, forfeit: forfeited.has(p.id), bot, diff: bot ? m.diff || "normal" : undefined, nx: bot ? undefined : m.nx || undefined, score: g.completeColors(p).length };
   });
-  // kept with the match so luck can be totalled or re-tuned later: wins from luck, card numbers and (v2) win chance after every draw, in the same order as `players`
+  // kept with the match so luck can be totalled or re-tuned later: wins from luck, card numbers, (v2) win chance after every draw, the parts of luck and play, and the biggest moments, in the same order as `players`
   const luck = g.luck ? { x: ranked.map(p => +g.luck[p.id].toFixed(3)), dealt: ranked.map(p => p.dealt.map(c => c.slice(1)).join(' ')),
-    ...(g.odds && { v: 2, run: ranked.map(p => g.odds.run.map(o => o[g.players.indexOf(p)]).join(' ')) }) } : undefined;
+    ...(g.odds && { v: 2, run: ranked.map(p => g.odds.run.map(o => o[g.players.indexOf(p)]).join(' ')) }),
+    ...(g.odds && g.odds.parts && { parts: ranked.map(p => PARTS.map(k => Math.round(g.odds.parts[k][g.players.indexOf(p)] * 100)).join(' ')), moments: g.odds.moments.map(m => [m.t, ranked.findIndex(p => p.id === m.by), m.how, m.cards.map(c => c.id.slice(1)).join('+'), ...ranked.map(p => m.d[g.players.indexOf(p)])].join(' ')) }) } : undefined;
   const body = JSON.stringify({ game: 'deal-rush', matchId: `${room.code}-${room.games}-${g.gid || 'old'}`, players, meta: { bots: players.filter(p=>p.bot).map(p=>p.diff), room: room.code, turns: g.turnNo || 0, luck } });
   fetch(NEXUS_URL + '/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + NEXUS_KEY }, body, signal: AbortSignal.timeout(8000) })
     .then(r => { if (!r.ok) console.error('nexus report failed', r.status); })
@@ -142,7 +143,7 @@ function addBot(room, diff) {
 const SPEED = process.env.TEST_FAST_BOTS ? { relaxed: 5, normal: 5, fast: 5 } : { relaxed: 2600, normal: 1800, fast: 1000 }; // TEST_FAST_BOTS: for test/nexus.test.js
 const online = m => !!(m.ws && m.ws.readyState === 1);
 function hostOffline(room) { const h = room.members.find(m => m.id === room.host); return !h || !online(h); }
-function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, ready: Object.keys(room.ready || {}), wins: room.wins || {}, games: room.games || 0, luck: room.luck || {}, deal: (room.game && room.game.luck) || null, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, left: !!m.left, diff: m.bot && !m.auto ? m.diff || 'normal' : undefined, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
+function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, ready: Object.keys(room.ready || {}), wins: room.wins || {}, games: room.games || 0, luck: room.luck || {}, deal: (room.game && room.game.luck) || null, story: room.game ? story(room.game) : null, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, left: !!m.left, diff: m.bot && !m.auto ? m.diff || 'normal' : undefined, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
 // Luck score: add up each player's wins (w) and the wins their cards were worth (x). Only worked out once a game is over, so it can't give hands away.
 function countLuck(room, g) {
   g.luck = g.odds ? luckyWins(g) : expectedWins(g); if (!g.luck) return;

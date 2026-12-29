@@ -1,7 +1,7 @@
 // Pass 3: everyone hands 3 cards to their left before the first turn. Also checks the luck score that watches every draw.
 // Run: node test/pass.test.js
 const assert = require('node:assert/strict'), { spawn } = require('node:child_process'), path = require('node:path'), WebSocket = require('ws');
-const { Game, buildDeck } = require('../game'), { botMove, LEVELS } = require('../bot'), { chances, luckyWins } = require('../odds');
+const { Game, buildDeck } = require('../game'), { botMove, LEVELS } = require('../bot'), { chances, luckyWins, story } = require('../odds');
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`), total = o => Object.values(o).reduce((a, b) => a + b, 0), ids = h => h.map(c => c.id);
 
 for (const n of [2, 3, 5]) { // the cards move left, all at once, and nothing is lost
@@ -24,10 +24,20 @@ assert.equal(new Game([{ id: 'a' }, { id: 'b' }]).phase, 'play', 'off unless ask
 for (const pass of [true, false]) for (const level of LEVELS) { // whole games with every bot level: luck adds up, stays hidden
   const g = new Game(['a', 'b', 'c'].map(id => ({ id, name: id, bot: true })), { pass, track: true });
   for (let n = 0; g.phase !== 'over' && n < 5000; n++) {
-    const w = g.waiting()[0], pd = g.pendingFor(w); if (n % 9 === 0) { near(total(luckyWins(g)), 1); assert.ok(!/odds|luck/.test(JSON.stringify(g.view(w)))); }
+    const w = g.waiting()[0], pd = g.pendingFor(w); if (n % 9 === 0) { near(total(luckyWins(g)), 1); assert.equal(story(g), null, 'no story before the end'); assert.ok(!/odds|luck|moments/.test(JSON.stringify(g.view(w)))); }
     if (g.act(w, botMove(g, w, level))) g.act(w, pd ? (pd.stage === 'pay' ? { type: 'pay', cards: g.payable(g.P(w)).map(c => c.id) } : { type: 'respond' }) : { type: 'end' });
   }
   assert.equal(g.phase, 'over'); near(total(luckyWins(g)), 1); assert.ok(Object.values(luckyWins(g)).every(Number.isFinite)); assert.ok(g.odds.run.length > 3);
+  const { parts, moments } = story(g), lucky = luckyWins(g); assert.ok(moments.length && moments.length <= 10);
+  for (const p of g.players) { // an even share plus every part is exactly how it ended, and the luck parts are the luck score
+    const q = parts[p.id]; assert.ok(Math.abs(100 / 3 + total(q) - (p.id === g.winner ? 100 : 0)) < 1e-6); assert.ok(Math.abs(q.cards + q.timing + q.draws - 100 * (lucky[p.id] - 1 / 3)) < 1e-6);
+    if (!pass) near(q.pass, 0);
+  }
+}
+{ // a game that was already running when the parts were added still finishes and gets its luck score, just no story
+  const g = new Game(['a', 'b'].map(id => ({ id, name: id, bot: true })), { track: true }); for (const k of ['parts', 'moments', 'last', 'who']) delete g.odds[k];
+  for (let n = 0; g.phase !== 'over' && n < 3000; n++) { const w = g.waiting()[0]; if (g.act(w, botMove(g, w, 'normal'))) break; }
+  near(total(luckyWins(g)), 1); assert.equal(story(g), null);
 }
 { // a Heist is worth a lot when it takes the winning set, little when there is nothing to take, and less into a Nope!
   const deck = buildDeck(), find = f => deck.find(f), heist = find(c => c.action === 'dealbreaker'), nope = find(c => c.action === 'nope'), cash = find(c => c.type === 'money');
@@ -52,7 +62,7 @@ srv.stdout.once('data', () => { // over the wire: the setting, the bots passing,
       if (!m.game) { if (m.room.settings.pass === true && !step) { step = 1; send({ t: 'start' }); } return; }
       if (step === 1) { assert.equal(m.game.phase, 'pass'); assert.equal(m.game.needs, id); assert.ok(m.game.deadline); step = 2; return send({ t: 'act', move: { type: 'pass', cards: ids(m.game.hand).slice(0, 3) } }); }
       if (step === 2 && m.game.phase === 'play') { assert.equal(m.game.got.cards.length, 3); step = 3; return send({ t: 'autoplay', id }); }
-      if (m.game.winner) { near(total(m.room.deal), 1); end(); }
+      if (!m.game.winner) return assert.equal(m.room.story, null); near(total(m.room.deal), 1); assert.equal(Object.keys(m.room.story.parts).length, 3); end();
     } catch (e) { end(e); }
   });
 });

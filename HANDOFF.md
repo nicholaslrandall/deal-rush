@@ -2,6 +2,11 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-29 · Claude (why you won or lost)
+- **State:** live since 2026-12-29.
+- **Breakdown:** `odds.js` now splits every change in win chance into cards, timing, others' draws, passing, own turns and others' turns. With the even start they add up exactly to 100 or 0. "Cards" uses `WORTH` (what a card is worth on an average draw, from `tools/fit-worth.js`); timing is the rest of that draw. `story()` goes to players only after the game: a short verdict on the scoreboard and a See why screen with the biggest moments. Also saved with each match (`meta.luck.parts`, `moments`).
+- **Checked:** all npm test files (new cases in `pass.test.js`); about 500 bot games where the parts add up, and a stronger bot gains on its own turns, not on cards or timing; card values against played-out games (most within 1 point, Heist 1.5 low, any-color wild 2.6 low); screens at 320x568, 375x812, 1366x768, 1920x1080. Not tried on a real phone.
+
 ## 2026-12-29 · Claude (whole-table luck score, Pass 3)
 - **State:** live since 2026-12-29.
 - **Luck score:** `odds.js` works out everyone's win chance from the whole table (sets, banks, hands, turn, what's left in the deck). At every draw it compares the actual card with 200 random ones from the same deck, and adds the difference to that game's luck. Everything else counts as play. The end screen shows Luck (points gained or lost) instead of Deal. Vs luck works as before.

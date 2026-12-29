@@ -59,7 +59,7 @@ class Game {
     this.deck = shuffle(buildDeck()); this.discard = []; this.log = []; this.fx = []; this.winner = null; this.pending = null;
     this.players.forEach(p => this.deal(p, 5));
     this.turn = Math.floor(Math.random() * this.players.length);
-    if (track) { this.odds = { luck: this.players.map(() => 0), run: [] }; require('./odds').open(this); }
+    if (track) require('./odds').open(this);
     if (pass) { this.phase = 'pass'; this.passes = {}; this.say('Pick 3 cards to pass to your left', 'big'); }
     else this.startTurn();
   }
@@ -149,7 +149,9 @@ class Game {
   act(pid, m) {
     if (this.phase === 'over') return 'Game over';
     const p = this.P(pid); if (!p || !m) return 'Unknown player';
-    return this._act(p, m) || null;
+    const err = this._act(p, m) || null;
+    if (!err && this.odds) require('./odds').moved(this);
+    return err;
   }
   _act(p, m) {
     if (this.phase === 'pass') return m.type === 'pass' ? this.passCards(p, m.cards) : 'Pass 3 cards first';
@@ -194,7 +196,7 @@ class Game {
     if (m.type === 'play') return this.playAction(p, card, m);
     return 'Unknown move';
   }
-  show(p, card, how) { this.seq = (this.seq || 0) + 1; this.lastPlay = { seq: this.seq, by: p.id, card, how }; }
+  show(p, card, how) { this.seq = (this.seq || 0) + 1; this.lastPlay = { seq: this.seq, by: p.id, card, how, turn: this.turnNo }; }
   spend(p, card) { this.show(p, card, 'play'); this.takeHand(p, card.id); this.discard.push(card); this.playsLeft--; }
   // The turn ends by itself after the third play, unless that player has a wild on the table: moving it is free, so they get to do it and end the turn themselves.
   after() { this.checkWin(); if (this.phase === 'over') return; if (!this.pending && this.playsLeft <= 0 && !Object.values(this.cur.sets).some(s => s.cards.some(c => c.type === 'wild'))) this.endTurn(); }
