@@ -180,6 +180,7 @@ body.urgent .tb::after { content: ""; position: absolute; inset: 0; pointer-even
   .t-held { padding: 4px 10px 0; }
   .t-row { display: flex; justify-content: center; gap: 6px; height: var(--peek); }
   .t-row:last-child { height: var(--last); }
+  .t-held .card.sel { z-index: auto; } /* a picked card must not cover the row below it */
   /* a hand card shows its value and name in the strip that is never covered */
   .t-held .card { --cw: inherit; font-size: calc(var(--cw) / 8.2); }
   .t-held .card .inner { padding: 0; }

@@ -105,7 +105,7 @@ function face(id) {
 const lvTag = id => { const m = lobby && lobby.members.find(x => x.id === id); return m && m.card ? `<span class="nx-lvl" title="Nexus level">LV${m.card.level}</span>` : ''; };
 
 let clockOff = 0, sortHand = S.get('dr_sort') !== false, fanDealt = false;
-let seen = new Set(), seenNext = new Set(), firstPaint = true, lastSeq = 0, lastTurn = null, lastWinner = null, prevBank = {};
+let seen = new Set(), seenNext = new Set(), firstPaint = true, lastSeq = 0, lastTurn = null, wasPassing = false, lastWinner = null, prevBank = {};
 let ws, lobby = null, V = null, myId = null, botCount = S.get('dr_bots') || 2, sel = new Set(), paySel = new Set(), payKey = '';
 
 // Click handlers live in a list per screen region, so a region can be left alone when its HTML hasn't changed.
@@ -180,7 +180,7 @@ function handle(m) {
   }
 }
 function savedSnap(s) { const x = S.get('dr_snap'); return s && x && x.code === s.code ? x.snap : null; }
-let toastT; function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
+let toastT; function toast(s, ms = 2400) { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
 
 // ---------- card rendering ----------
 function rentTable(color, compact) {
@@ -296,7 +296,7 @@ function render() {
     app.innerHTML = `<div class="t-wrap ${mode}"><div class="tb"><header class="t-top"></header><section class="t-seats"></section><section class="t-mid"></section><section class="t-mine" data-pid="${esc(myId)}"></section><section class="t-hand"><div class="dock"></div><div class="t-held"></div></section></div><aside class="t-side"></aside></div><div class="t-prompt"></div>`;
   }
   seenNext = new Set(seen);
-  if (V.phase !== 'discard') sel.clear();
+  if (!picking()) sel.clear();
   const el = { top: '.t-top', seats: '.t-seats', mid: '.t-mid', mine: '.t-mine', dock: '.dock', hand: '.t-held', side: '.t-side', prompt: '.t-prompt' };
   let moved = false, tall = false;
   for (const r of REGIONS) if (paint($(el[r]), r, DRAW[r])) { moved = true; if (r !== 'top' && r !== 'mid' && r !== 'prompt') tall = true; if (r === 'prompt') delete painted.paybar; }
@@ -318,7 +318,7 @@ function marks() {
   const pay = V.pending && V.pending.stage === 'pay', up = pend && !pend.from ? pend.card.id : sent;
   document.querySelectorAll('.t-held .card').forEach(k => {
     const id = k.dataset.cid; k.classList.toggle('sel', sel.has(id)); k.classList.toggle('up', id === up);
-    if (V.phase === 'discard') k.setAttribute('aria-pressed', sel.has(id)); else k.removeAttribute('aria-pressed');
+    if (picking()) k.setAttribute('aria-pressed', sel.has(id)); else k.removeAttribute('aria-pressed');
   });
   if (pay) document.querySelectorAll('.prompt .card').forEach(k => { const x = paySel.has(k.dataset.cid); k.classList.toggle('sel', x); k.setAttribute('aria-pressed', x); });
 }
@@ -459,6 +459,9 @@ const cname = c => !c ? 'a card' : c.type === 'wild' ? `Wild (${COLORS[c.color].
 // ---------- the table, one function per region ----------
 const mine = () => V.players.find(p => p.id === myId);
 const canPlay = () => !!V && V.turn === myId && V.phase === 'play' && !V.pending && !V.winner && !lobby.paused;
+// how many cards you have to pick out of your hand right now: to discard, or to pass to your left at the start
+const picking = () => !V || V.winner ? 0 : V.phase === 'discard' && V.turn === myId ? V.hand.length - 7 : V.phase === 'pass' && V.waiting.includes(myId) ? 3 : 0;
+const leftOfMe = () => V.players[(V.players.findIndex(p => p.id === myId) + 1) % V.players.length];
 const asked = () => !!V && !V.winner && !!V.pending && V.pending.stage === 'respond' && V.pending.responder === myId;
 const pips = n => `<span class="t-pips ${n >= 2 ? 'hot' : ''}" aria-label="${n} of 3 full sets">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
 function goHome() {
@@ -468,8 +471,8 @@ function goHome() {
 const DRAW = {
   // whoever the table is waiting for, and how long they have
   top() {
-    const me = V.needs === myId, turn = V.turn === V.needs;
-    const text = V.winner ? 'Game over' : V.waiting.length > 1 && !me ? `Waiting for ${V.waiting.length} players` : me ? (turn ? 'Your turn' : 'Your move') : turn ? `${nameOf(V.turn)}'s turn` : `Waiting for ${nameOf(V.needs)}`;
+    const me = V.needs === myId, turn = V.turn === V.needs && V.phase !== 'pass';
+    const text = V.winner ? 'Game over' : V.phase === 'pass' && me ? 'Pass 3 cards' : V.waiting.length > 1 && !me ? `Waiting for ${V.waiting.length} players` : me ? (turn ? 'Your turn' : 'Your move') : turn ? `${nameOf(V.turn)}'s turn` : `Waiting for ${nameOf(V.needs)}`;
     return `<button class="t-ic" aria-label="Home" ${on(goHome)}>🏠</button>
       <div class="t-turn ${me && !V.winner ? 'me' : ''}" role="status"><b>${esc(text)}</b>${V.deadline && !V.winner ? '<span class="t-clock"><span data-clock></span><i data-arc></i></span>' : ''}</div>
       ${PHONE() || LEARN ? '' : `<button class="t-ic ${panelOn ? 'on' : ''}" aria-label="Chat and turn log" aria-pressed="${panelOn}" title="Chat and turn log (C)" ${on(() => setPanel(!panelOn))}>💬${dotHTML()}</button>`}
@@ -502,6 +505,11 @@ const DRAW = {
       const need = V.hand.length - 7, ready = sel.size === need;
       return `<span>Pick <b>${need}</b> to discard</span>${pairHTML({ no: ['Clear', () => { sel.clear(); marks(); redock(); }, !sel.size], yes: ['Discard', () => { if (sel.size === need && move({ type: 'discard', cards: [...sel] }) !== false) sel.clear(); }, !ready] })}`;
     }
+    if (V.phase === 'pass' && !V.winner) {
+      const to = esc(leftOfMe().name);
+      return !picking() ? `<span>Passed to <b>${to}</b>. Waiting for the others</span>`
+        : `<span>Pick <b>3</b> to pass to <b>${to}</b></span>${pairHTML({ no: ['Clear', () => { sel.clear(); marks(); redock(); }, !sel.size], yes: ['Pass', () => { if (sel.size === 3 && move({ type: 'pass', cards: [...sel] }) !== false) sel.clear(); }, sel.size !== 3] })}`;
+    }
     if (asked()) return askHTML();
     if (!canPlay()) return '';
     const n = V.playsLeft, hint = !LEARN && V.hand.length && !S.get('dr_played') && matchMedia('(pointer: coarse)').matches;
@@ -512,7 +520,7 @@ const DRAW = {
   hand() {
     const hand = sortHand ? sortCards(V.hand) : V.hand, k = PHONE() ? Math.ceil(hand.length / Math.max(1, Math.ceil(hand.length / 4))) : 99, rows = [];
     for (let i = 0; i < hand.length; i += k) rows.push(hand.slice(i, i + k));
-    const live = (canPlay() && V.playsLeft > 0) || asked() || (V.phase === 'discard' && V.turn === myId);
+    const live = (canPlay() && V.playsLeft > 0) || asked() || picking() > 0;
     return rows.map(r => `<div class="t-row ${live ? 'live' : ''}" style="--n:${r.length}">${r.map(c => cardHTML(c, asked() ? (c.action === 'nope' ? 'pop' : 'off') : '', `${on(() => tapHand(c))} tabindex="0" role="button" aria-label="${esc(handLabel(c))}"`).replace('<div class="inner">', x => x + tipHTML(c))).join('')}</div>`).join('');
   },
   side() { return SIDE() === 'one' ? tabsPanel() : drawer ? `<div class="dback" ${on(() => { drawer = false; render(); })}></div><div class="dpanel">${tabsPanel()}</div>` : ''; },
@@ -537,11 +545,12 @@ function scoreHTML() {
   if (!lobby.games) return '';
   const rows = lobby.members.map(m => [m, lobby.wins[m.id] || 0]).sort((a, b) => b[1] - a[1]);
   const luck = lobby.luck || {}, deal = V && V.winner && lobby.deal, any = rows.some(([m]) => luck[m.id]); // luck: wins compared with what the cards were worth
+  const pts = x => { const n = Math.round(x * 100); return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + '%'; }; // luck: how far the draws moved an even chance
   const vs = t => { if (!t) return '–'; const d = Math.round((t.w - t.x) * 100) / 100; return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(2); };
-  const extra = m => !any ? '' : `${deal ? `<em>${deal[m.id] === undefined ? '–' : Math.round(deal[m.id] * 100) + '%'}</em>` : ''}<em class="${luck[m.id] && luck[m.id].w > luck[m.id].x ? 'up' : ''}">${vs(luck[m.id])}</em>`;
+  const extra = m => !any ? '' : `${deal ? `<em>${deal[m.id] === undefined ? '–' : pts(deal[m.id] - 1 / Object.keys(deal).length)}</em>` : ''}<em class="${luck[m.id] && luck[m.id].w > luck[m.id].x ? 'up' : ''}">${vs(luck[m.id])}</em>`;
   return `<div class="score"><div class="sh">🏆 Scoreboard · ${lobby.games} game${lobby.games > 1 ? 's' : ''}</div>
-    ${any ? `<div class="sr cols"><span></span>${deal ? '<em>Deal</em>' : ''}<em>Vs luck</em><b>Wins</b></div>` : ''}${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)} ${lvTag(m.id)}</span>${extra(m)}<b>${n}</b></div>`).join('')}
-    ${any ? `<p class="sn">${deal ? '<b>Deal:</b> your chance to win this game with the cards you drew. ' : ''}<b>Vs luck:</b> your wins minus what your cards were worth. Highest played best.</p>` : ''}</div>`;
+    ${any ? `<div class="sr cols"><span></span>${deal ? '<em>Luck</em>' : ''}<em>Vs luck</em><b>Wins</b></div>` : ''}${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)} ${lvTag(m.id)}</span>${extra(m)}<b>${n}</b></div>`).join('')}
+    ${any ? `<p class="sn">${deal ? '<b>Luck:</b> how much the draws helped or hurt your chance to win this game, given everything on the table at the time. ' : ''}<b>Vs luck:</b> your wins minus what luck alone was worth. Highest played best.</p>` : ''}</div>`;
 }
 function pauseHTML() {
   const p = lobby.paused; if (!p || !V || V.winner) return '';
@@ -619,7 +628,8 @@ function showRules() {
     <p>End with 7 or fewer cards in hand.</p>
     <p><b>Paying:</b> pay from your bank or properties. No change is given. If you can't cover it, you pay everything you have.</p>
     <p><b>Nope!</b> cancels an action against you, and can be countered by another Nope!</p>
-    <p><b>Wilds:</b> tap a wild in your sets on your turn to move it. It's free, even after your third play.</p></div>
+    <p><b>Wilds:</b> tap a wild in your sets on your turn to move it. It's free, even after your third play.</p>
+    <p><b>Pass 3 (game setting):</b> right after the deal, everyone picks 3 of their 5 cards and hands them to the player on their left. You choose before you see what you're getting.</p></div>
     <div class="opts">${doneBtn('Got it')}</div>`);
 }
 
@@ -627,6 +637,7 @@ function showRules() {
 // Nothing reaches the game until the check is pressed. `pend` is the raised card and the choices made so far;
 // it lives outside the table's HTML, so a redraw underneath never disturbs it.
 let pend = null, sent = null;
+const handName = c => c.type === 'money' ? c.value + 'M' : cardTitle(c);
 function handLabel(c) {
   if (c.type === 'money') return `${c.value}M cash`;
   const title = cardTitle(c);
@@ -635,8 +646,8 @@ function handLabel(c) {
   return `${title}${kind}, worth ${c.value || 0}M`;
 }
 function tapHand(c) {
-  if (V.phase !== 'discard' || V.turn !== myId) return raise(c);
-  if (!sel.delete(c.id) && sel.size < V.hand.length - 7) sel.add(c.id);
+  if (!picking()) return raise(c);
+  if (!sel.delete(c.id) && sel.size < picking()) sel.add(c.id);
   marks(); redock();
 }
 const others = () => V.players.filter(p => p.id !== myId);
@@ -798,7 +809,7 @@ function pendSync() {
   sent = null;
   if (!pend) return;
   const c = pend.from ? mine().sets[pend.from]?.cards.find(x => x.id === pend.card.id) : V.hand.find(x => x.id === pend.card.id);
-  if (!c || V.winner || lobby.paused || (V.pending && V.needs === myId && c.action !== 'nope') || (V.phase === 'discard' && V.turn === myId) || (pend.from && !canPlay())) return lower(!c);
+  if (!c || V.winner || lobby.paused || (V.pending && V.needs === myId && c.action !== 'nope') || picking() || (pend.from && !canPlay())) return lower(!c);
   pend.card = c; drawPend();
 }
 
@@ -822,7 +833,10 @@ function effects() {
   SFX.lastAsk = ask;
   if (V.hand.length > (SFX.lastHand ?? 99)) SFX.play('deal', V.hand.length - SFX.lastHand);
   SFX.lastHand = V.hand.length;
-  if (V.turn !== lastTurn) { const was = lastTurn; lastTurn = V.turn; if (was !== null && V.turn === myId && !V.winner) { const sp = document.getElementById('spot'), busy = sp && sp.classList.contains('show'); setTimeout(() => { banner('Your turn'); SFX.play('turn'); }, busy ? 300 : 0); } }
+  if (wasPassing && V.phase !== 'pass' && V.got) toast(`${nameOf(V.got.from)} passed you ${V.got.cards.map(id => V.hand.find(c => c.id === id)).filter(Boolean).map(handName).join(', ')}`, 6000);
+  wasPassing = V.phase === 'pass';
+  const turn = wasPassing ? '' : V.turn; // nobody's turn has started while cards are being passed
+  if (turn !== lastTurn) { const was = lastTurn; lastTurn = turn; if (was !== null && V.turn === myId && !V.winner) { const sp = document.getElementById('spot'), busy = sp && sp.classList.contains('show'); setTimeout(() => { banner('Your turn'); SFX.play('turn'); }, busy ? 300 : 0); } }
   if (V.winner && V.winner !== lastWinner) { lastWinner = V.winner; if (!LEARN) window.NexusCoins?.afterGame("deal-rush"); confetti(V.winner === myId ? 160 : 60); SFX.play(V.winner === myId ? 'win' : 'lose_game'); }
   if (!V.winner) lastWinner = null;
 }
@@ -984,11 +998,12 @@ function logHTML(entries, compact) {
   return out || '<div class="le">Nothing yet.</div>';
 }
 function settingsHTML(host) {
-  const st = { timer: 60, speed: 'normal', diff: 'normal', ...(lobby.settings || {}) };
+  const st = { timer: 60, speed: 'normal', diff: 'normal', pass: false, ...(lobby.settings || {}) };
   const row = (label, key, opts) => `<div class="setrow"><span>${label}</span><div class="seg">${opts.map(([v, t]) => `<button class="${st[key] === v ? 'on' : ''}" ${host ? on(() => send({ t: 'settings', [key]: v })) : 'disabled'}>${t}</button>`).join('')}</div></div>`;
   return `<div class="panel"><h3>Game settings${host ? '' : ' (host)'}</h3>
     ${row('Turn timer', 'timer', [[0, 'Off'], [30, '30s'], [40, '40s'], [60, '60s'], [90, '90s']])}
     ${row('Bot speed', 'speed', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['fast', 'Fast']])}
+    ${row(V && !V.winner ? 'Pass 3 (next game)' : 'Pass 3', 'pass', [[false, 'Off'], [true, 'On']])}
     ${V ? '' : row('Bot level', 'diff', LEVELS)}</div>`;
 }
 function toggleSort() { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); }
@@ -1475,7 +1490,7 @@ let zoomSync = () => { };
     if (!press || press.id !== e.pointerId) return;
     if (!press.drag) return finish();
     const [t0, y0] = press.track[0], speed = (e.clientY - y0) * way() / Math.max(1, e.timeStamp - t0), thrown = press.go > 70 || (speed > .5 && press.go > 16);
-    const { card, raised } = press, c = !raised && V && V.hand.find(x => x.id === card.dataset.cid), discard = V && V.phase === 'discard' && V.turn === myId;
+    const { card, raised } = press, c = !raised && V && V.hand.find(x => x.id === card.dataset.cid), discard = picking() > 0;
     if (!thrown || (!raised && (!c || discard))) { finish(true); if (thrown && c) { SFX.play('flip'); tapHand(c); } return; }
     const box = card.getBoundingClientRect(); // carry on from where the finger let go
     if (raised) { press = null; suppressTap = true; return lower(); }

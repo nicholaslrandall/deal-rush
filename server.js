@@ -2,7 +2,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { WebSocketServer } = require('ws');
 const { Game } = require('./game');
 const { botMove, choosePay, LEVELS } = require('./bot');
-const { expectedWins } = require('./luck');
+const { expectedWins } = require('./luck'), { luckyWins } = require('./odds');
 
 const PORT = process.env.PORT || 3000;
 const IS_PROD = !!process.env.RENDER || process.env.NODE_ENV === 'production';
@@ -83,8 +83,9 @@ function reportResult(room, g) {
     const bot = !forfeited.has(p.id) && (!!(m.bot && !m.auto) || (!m.id && p.bot));
     return { name: p.name, place: forfeited.has(p.id) ? ranked.length : i + 1, forfeit: forfeited.has(p.id), bot, diff: bot ? m.diff || "normal" : undefined, nx: bot ? undefined : m.nx || undefined, score: g.completeColors(p).length };
   });
-  // kept with the match so luck can be totalled or re-tuned later: chance and card numbers, in the same order as `players`
-  const luck = g.luck ? { x: ranked.map(p => +g.luck[p.id].toFixed(3)), dealt: ranked.map(p => p.dealt.map(c => c.slice(1)).join(' ')) } : undefined;
+  // kept with the match so luck can be totalled or re-tuned later: wins from luck, card numbers and (v2) win chance after every draw, in the same order as `players`
+  const luck = g.luck ? { x: ranked.map(p => +g.luck[p.id].toFixed(3)), dealt: ranked.map(p => p.dealt.map(c => c.slice(1)).join(' ')),
+    ...(g.odds && { v: 2, run: ranked.map(p => g.odds.run.map(o => o[g.players.indexOf(p)]).join(' ')) }) } : undefined;
   const body = JSON.stringify({ game: 'deal-rush', matchId: `${room.code}-${room.games}-${g.gid || 'old'}`, players, meta: { bots: players.filter(p=>p.bot).map(p=>p.diff), room: room.code, turns: g.turnNo || 0, luck } });
   fetch(NEXUS_URL + '/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + NEXUS_KEY }, body, signal: AbortSignal.timeout(8000) })
     .then(r => { if (!r.ok) console.error('nexus report failed', r.status); })
@@ -144,7 +145,7 @@ function hostOffline(room) { const h = room.members.find(m => m.id === room.host
 function roomInfo(room) { return { code: room.code, host: room.host, hostOffline: hostOffline(room), settings: room.settings, paused: room.paused || null, ready: Object.keys(room.ready || {}), wins: room.wins || {}, games: room.games || 0, luck: room.luck || {}, deal: (room.game && room.game.luck) || null, chat: (room.chat || []).slice(-60), members: room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot, auto: !!m.auto, left: !!m.left, diff: m.bot && !m.auto ? m.diff || 'normal' : undefined, card: m.card || null, online: m.auto ? online(m) : (m.bot || online(m)) })) }; }
 // Luck score: add up each player's wins (w) and the wins their cards were worth (x). Only worked out once a game is over, so it can't give hands away.
 function countLuck(room, g) {
-  g.luck = expectedWins(g); if (!g.luck) return;
+  g.luck = g.odds ? luckyWins(g) : expectedWins(g); if (!g.luck) return;
   room.luck = room.luck || {};
   for (const p of g.players) { const t = room.luck[p.id] || (room.luck[p.id] = { w: 0, x: 0, n: 0 }); t.n++; t.x += g.luck[p.id]; if (p.id === g.winner) t.w++; }
 }
@@ -172,14 +173,14 @@ function scheduleBots(room) {
       botTalk(room, g, who, before);
       if (err) {
         const pd = g.pendingFor(who.id);
-        const fb = pd ? (pd.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(who.id), pd.amount) } : { type: 'respond', nope: false })
+        const fb = g.phase === 'pass' ? { type: 'pass', cards: g.P(who.id).hand.slice(0, 3).map(c => c.id) } : pd ? (pd.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(who.id), pd.amount) } : { type: 'respond', nope: false })
           : g.phase === 'discard' ? { type: 'discard', cards: g.P(who.id).hand.slice(0, g.P(who.id).hand.length - 7).map(c => c.id) } : { type: 'end' };
         err = g.act(who.id, fb);
         if (err) console.error('bot stuck', err, m);
       }
     } catch (e) { console.error(e); }
     broadcast(room);
-  }, ((SPEED[room.settings.speed] || 1800) + Math.random() * 400) / (g.pending && g.pending.bills ? 3 : 1)); // whole-table bills: bots don't hold people up
+  }, ((SPEED[room.settings.speed] || 1800) + Math.random() * 400) / ((g.pending && g.pending.bills) || g.phase === 'pass' ? 3 : 1)); // whole-table bills and passing: bots don't hold people up
 }
 // Turn timer: each human decision (your turn, a Nope! choice, a payment, a discard) gets settings.timer seconds
 function clearClock(room) { clearTimeout(room.clock); room.clock = null; room.clockKey = null; room.deadline = null; }
@@ -189,7 +190,7 @@ function armClock(room) {
   const who = room.members.find(m => !m.bot && g.waiting().includes(m.id));
   if (!who) return clearClock(room);
   // a whole-table charge has one clock for everybody; a Nope! starts it again so the other side gets time to answer
-  const needs = who.id, pd = g.pending, key = pd && pd.bills ? [g.turnNo, pd.uid, pd.nopes || 0].join('|') : [g.turnNo, needs, g.phase, g.seq || 0, g.playsLeft, g.P(needs).hand.length, pd ? pd.uid + pd.stage + pd.idx + pd.responder : ''].join('|');
+  const needs = who.id, pd = g.pending, key = g.phase === 'pass' ? 'pass' : pd && pd.bills ? [g.turnNo, pd.uid, pd.nopes || 0].join('|') : [g.turnNo, needs, g.phase, g.seq || 0, g.playsLeft, g.P(needs).hand.length, pd ? pd.uid + pd.stage + pd.idx + pd.responder : ''].join('|');
   if (key === room.clockKey) return;
   const ms = room.resumeMs || secs * 1000; room.resumeMs = null;
   clearTimeout(room.clock); room.clockKey = key; room.deadline = Date.now() + ms;
@@ -202,6 +203,10 @@ function timeout(room, g, who, key) {
   if (room.missed > 2 * room.members.filter(m => !m.bot).length) { room.missed = 0; room.paused = { by: '', left: 0 }; g.say('⏸ Paused: nobody was playing', 'big'); return broadcast(room); }
   const pd = g.pending, p = g.P(who.id);
   if (pd && pd.bills) return timeoutTable(room, g);
+  if (g.phase === 'pass') { // pick for everyone who hasn't
+    for (const m of room.members.filter(x => !x.bot && g.waiting().includes(x.id))) { g.say(`⏱ ${m.name} ran out of time`, 'big'); g.act(m.id, botMove(g, m.id)); }
+    room.clockKey = null; return broadcast(room);
+  }
   g.say(`⏱ ${who.name} ran out of time`, 'big');
   if (pd && pd.stage === 'pay') g.act(who.id, { type: 'pay', cards: choosePay(g, p, pd.amount) });
   else if (pd) g.act(who.id, { type: 'respond', nope: false });
@@ -249,7 +254,7 @@ function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClo
   room.members = room.members.filter(m => !m.left); room.ready = {}; room.missed = 0; room.actAt = Date.now(); // a bot that covered for someone who left goes too
   for (const m of room.members) if (m.auto) { m.bot = false; m.auto = false; }
   if (room.members.length < 2) { room.game = null; return; } // nobody left to play: back to the lobby
-  room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot })));
+  room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot })), { pass: !!room.settings.pass, track: true });
   room.game.gid = Date.now().toString(36); } // one id per game, so a game brought back by a restart can never be reported twice
 // After a game everyone says they're ready, and the next one starts by itself once all of them have.
 const humans = room => room.members.filter(m => !m.left && (!m.bot || m.auto));
@@ -342,6 +347,7 @@ wss.on('connection', ws => {
     if (m.t === 'settings' && host) {
       if ([0, 20, 30, 40, 60, 90].includes(m.timer)) room.settings.timer = m.timer;
       if (Object.hasOwn(SPEED, m.speed)) room.settings.speed = m.speed;
+      if (typeof m.pass === 'boolean') room.settings.pass = m.pass; // from the next deal
       if (level(m.diff) && !room.game) { room.settings.diff = m.diff; for (const x of room.members) if (x.bot && !x.auto) x.diff = m.diff; }
       room.clockKey = null; return broadcast(room);
     }

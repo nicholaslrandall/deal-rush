@@ -2,8 +2,18 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-29 · Claude (whole-table luck score, Pass 3)
+- **State:** committed locally on `claude/luck-score-fix`, not pushed. A push restarts the server, so wait for Nick's OK.
+- **Luck score:** `odds.js` works out everyone's win chance from the whole table (sets, banks, hands, turn, what's left in the deck). At every draw it compares the actual card with 200 random ones from the same deck, and adds the difference to that game's luck. Everything else counts as play. The end screen shows Luck (points gained or lost) instead of Deal. Vs luck works as before.
+- **Hidden cards:** `g.odds` knows everything. It is not in `view()`; keep it that way.
+- **Model:** `odds-model.json`, fitted on 84,000 bot games with `tools/fit-odds.js` and `tools/fit-odds.py`. Refit if the rules or cards change.
+- **Old score:** `luck.js` and `tools/fit-luck.js` are only used for games already running when this goes live. They can go later.
+- **Pass 3:** `settings.pass`, off by default, applies from the next deal. Phase `pass` in `game.js`: everyone picks 3 of 5, then the cards all move left at once and the first turn starts.
+- **Checked:** all npm test files, new `test/pass.test.js`; model against about 1,300 tables played out 120 times each (0.91 correlation, typical miss 9 points); 510 games with one stronger bot (won 46%, luck read 34%, even is 33%). Pass 3 in browsers at 320x568, 375x812, 1366x768 and 1920x1080. Not tried on a real phone. The model learned from bots and from games without Pass 3.
+- **Also fixed (`table.css`):** on very small phones a picked card covered the row below it (discarding too).
+
 ## 2026-12-27 · Claude (move wilds after the third play)
-- **State:** committed locally on `claude/wild-after-third-play`, not pushed. Nick is playing: a push restarts the server, so wait for his OK.
+- **State:** live since 2026-12-27.
 - **Changed:** Nick asked to be able to switch wilds after the third play. `after()` in `game.js` keeps the turn open when that player has a wild on the table, and they press End turn. Without a wild the turn still ends by itself. Bots just end. New tutorial step "End your turn".
 - **Watch:** with a turn timer on, someone who forgets End turn holds the table until the clock runs out.
 - **Checked:** all npm test files, new `test/wild-after-plays.test.js`, and the move in a browser at 320x568, 375x812, 1366x768 and 1920x1080. Not tried on a real phone.

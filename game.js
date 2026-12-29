@@ -53,18 +53,38 @@ function buildDeck() {
 
 const waitsOn = b => b.stage === 'pay' ? b.targets[b.idx] : b.responder;
 class Game {
-  constructor(players) {
+  // pass: everyone hands 3 cards to the player on their left before the first turn. track: keep win chances for the luck score (server only).
+  constructor(players, { pass = false, track = false } = {}) {
     this.players = players.map(p => ({ id: p.id, name: p.name, bot: !!p.bot, hand: [], bank: [], sets: {}, dealt: [] }));
     this.deck = shuffle(buildDeck()); this.discard = []; this.log = []; this.fx = []; this.winner = null; this.pending = null;
     this.players.forEach(p => this.deal(p, 5));
     this.turn = Math.floor(Math.random() * this.players.length);
-    this.startTurn();
+    if (track) { this.odds = { luck: this.players.map(() => 0), run: [] }; require('./odds').open(this); }
+    if (pass) { this.phase = 'pass'; this.passes = {}; this.say('Pick 3 cards to pass to your left', 'big'); }
+    else this.startTurn();
   }
   get cur() { return this.players[this.turn]; }
   P(id) { return this.players.find(p => p.id === id); }
   fxPush(o) { this.fxSeq = (this.fxSeq || 0) + 1; this.fx.push({ seq: this.fxSeq, ...o }); if (this.fx.length > 20) this.fx.shift(); }
   say(s, k = '') { this.log.push({ n: this.turnNo || 0, s, k }); if (this.log.length > 400) this.log.shift(); }
+  leftOf(p) { return this.players[(this.players.indexOf(p) + 1) % this.players.length]; }
+  // Everyone picks first; the cards only change hands once the last player has chosen.
+  passCards(p, ids) {
+    if (this.passes[p.id]) return 'You already passed';
+    if (!Array.isArray(ids) || ids.length !== 3 || new Set(ids).size !== 3 || ids.some(id => !p.hand.find(c => c.id === id))) return 'Pick exactly 3 cards';
+    this.passes[p.id] = ids;
+    if (this.players.some(x => !this.passes[x.id])) return;
+    const moving = this.players.map(x => this.passes[x.id].map(id => this.takeHand(x, id)));
+    this.players.forEach((x, i) => { const to = this.leftOf(x); to.hand.push(...moving[i]); to.got = { from: x.id, cards: moving[i].map(c => c.id) }; });
+    this.say('Everyone passed 3 cards to their left', 'big');
+    this.startTurn();
+  }
   draw(p, k) {
+    const was = this.odds && { hand: p.hand.slice(), deck: this.deck.slice(), discard: this.discard.slice() };
+    this.take(p, k);
+    if (was) require('./odds').drew(this, p, k, was);
+  }
+  take(p, k) {
     for (let i = 0; i < k; i++) {
       if (!this.deck.length) { this.deck = shuffle(this.discard); this.discard = []; }
       if (!this.deck.length) return;
@@ -81,7 +101,7 @@ class Game {
     this.winner = best.id; this.phase = 'over'; this.pending = null;
     this.say(`⏱️ The deck locked up after 60 rounds — ${best.name} wins on full sets and table value!`, 'big');
   }
-  startTurn() { if ((this.turnNo || 0) >= 60 * this.players.length) return this.stalemate(); this.turnNo = (this.turnNo || 0) + 1; const p = this.cur; this.deal(p, p.hand.length ? 2 : 5); this.playsLeft = 3; this.phase = 'play'; this.say(`${p.name}'s turn`, 'turn'); }
+  startTurn() { if ((this.turnNo || 0) >= 60 * this.players.length) return this.stalemate(); this.turnNo = (this.turnNo || 0) + 1; const p = this.cur; this.playsLeft = 3; this.phase = 'play'; this.deal(p, p.hand.length ? 2 : 5); this.say(`${p.name}'s turn`, 'turn'); }
   group(p, c) { return p.sets[c] || (p.sets[c] = { cards: [], house: null, hotel: null }); }
   complete(p, c) { const g = Object.hasOwn(COLORS, c) && p.sets[c]; return !!g && g.cards.length >= COLORS[c].size && g.cards.some(x => !x.any); }
   completeColors(p) { return ALL.filter(c => this.complete(p, c)); }
@@ -121,6 +141,7 @@ class Game {
   // everyone the game is waiting for
   waiting() {
     if (this.phase === 'over') return [];
+    if (this.phase === 'pass') return this.players.filter(p => !this.passes[p.id]).map(p => p.id);
     return this.pending ? [...new Set(this.open().map(waitsOn))] : [this.cur.id];
   }
   needs() { return this.waiting()[0] || null; }
@@ -131,6 +152,7 @@ class Game {
     return this._act(p, m) || null;
   }
   _act(p, m) {
+    if (this.phase === 'pass') return m.type === 'pass' ? this.passCards(p, m.cards) : 'Pass 3 cards first';
     if (m.type === 'respond') return this.respond(p, !!m.nope);
     if (m.type === 'pay') return this.pay(p, Array.isArray(m.cards) ? m.cards : []);
     if (this.cur !== p) return 'Not your turn';
@@ -325,10 +347,10 @@ class Game {
   }
 
   view(pid) { // `pending` and `needs` are from this player's side; `waiting` is everyone the table waits for
-    const waiting = this.waiting();
+    const waiting = this.waiting(), me = this.P(pid) || { hand: [] }, passed = this.phase === 'pass' && this.passes[pid] || [];
     return {
       players: this.players.map(p => ({ id: p.id, name: p.name, bot: p.bot, handCount: p.hand.length, bank: p.bank, sets: p.sets, complete: this.completeColors(p) })),
-      hand: (this.P(pid) || { hand: [] }).hand,
+      hand: me.hand.filter(c => !passed.includes(c.id)), got: me.got || null,
       turn: this.cur.id, playsLeft: this.playsLeft, phase: this.phase, pending: this.pendingFor(pid) || this.pending,
       log: this.log.slice(-200), turnNo: this.turnNo, deckCount: this.deck.length, discardTop: this.discard[this.discard.length - 1] || null,
       winner: this.winner, needs: waiting.includes(pid) ? pid : waiting[0] || null, waiting, lastPlay: this.lastPlay || null, fx: this.fx.slice(-8), fxSeq: this.fxSeq || 0,
