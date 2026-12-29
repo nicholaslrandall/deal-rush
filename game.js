@@ -54,9 +54,11 @@ function buildDeck() {
 const waitsOn = b => b.stage === 'pay' ? b.targets[b.idx] : b.responder;
 class Game {
   // pass: everyone hands 3 cards to the player on their left before the first turn. track: keep win chances for the luck score (server only).
-  constructor(players, { pass = false, track = false } = {}) {
+  // hold: a play that could be Noped always waits for letGo(), Nope! or not, so a pause never gives one away (the server does the timing).
+  constructor(players, { pass = false, track = false, hold = false } = {}) {
     this.players = players.map(p => ({ id: p.id, name: p.name, bot: !!p.bot, hand: [], bank: [], sets: {}, dealt: [] }));
     this.deck = shuffle(buildDeck()); this.discard = []; this.log = []; this.fx = []; this.winner = null; this.pending = null;
+    if (hold) this.hold = true;
     this.players.forEach(p => this.deal(p, 5));
     this.turn = Math.floor(Math.random() * this.players.length);
     if (track) require('./odds').open(this);
@@ -273,16 +275,22 @@ class Game {
     while (this.phase !== 'over' && pd.idx < pd.targets.length) {
       const t = this.P(pd.targets[pd.idx]);
       pd.blocked = false; pd.responder = t.id; pd.stage = 'respond';
-      if (this.hasNope(t)) return;
+      if (this.hold || this.hasNope(t)) return;
       if (this.resolve(pd)) return;
     }
   }
   // move on once nobody owes an answer
   settle() {
     // someone who just used their last Nope! can't answer their other bills with it
-    for (const b of this.open()) if (this.phase !== 'over' && b.stage === 'respond' && !this.hasNope(this.P(b.responder)) && !this.resolve(b)) this.advance(b);
+    if (!this.hold) for (const b of this.open()) if (this.phase !== 'over' && b.stage === 'respond' && !this.hasNope(this.P(b.responder)) && !this.resolve(b)) this.advance(b);
     if (this.phase === 'over' || this.open().length) return;
     this.pending = null; this.after();
+  }
+  // the wait is over and nobody said Nope!: this bill or steal goes ahead
+  letGo(uid) {
+    const pd = this.open().find(b => b.uid === uid && b.stage === 'respond'); if (!pd || this.phase === 'over') return;
+    if (!this.resolve(pd)) this.advance(pd);
+    this.settle(); if (this.odds) require('./odds').moved(this);
   }
   respond(p, nope) {
     const pd = this.pendingFor(p.id);
@@ -293,7 +301,7 @@ class Game {
       this.pending.nopes = (this.pending.nopes || 0) + 1;
       pd.blocked = !pd.blocked; this.say(`✋ ${p.name} played Nope!`, 'big');
       const t = pd.targets[pd.idx]; pd.responder = p.id === t ? pd.actor : t;
-      if (this.hasNope(this.P(pd.responder))) return this.settle();
+      if (this.hold || this.hasNope(this.P(pd.responder))) return this.settle();
     }
     if (!this.resolve(pd)) this.advance(pd);
     this.settle();
@@ -304,7 +312,8 @@ class Game {
     if (pd.kind === 'pay') {
       const pay = this.payable(t), tot = sum(pay);
       if (!tot) { this.say(`${t.name} has nothing to pay`); pd.idx++; return false; }
-      if (tot <= pd.amount) { this.fxPush({ kind: 'pay', from: t.id, to: a.id, amount: tot, cards: pay.slice(0, 8) }); this.transfer(t, a, pay.map(c => c.id)); this.say(`${t.name} paid everything they had (${tot}M: ${paidWith(pay)})`); pd.idx++; this.checkWin(); return false; }
+      // short, or needs every last card to cover it: nothing to choose, so it all goes by itself
+      if (tot - Math.min(...pay.map(c => c.value)) < pd.amount) { this.fxPush({ kind: 'pay', from: t.id, to: a.id, amount: tot, cards: pay.slice(0, 8) }); this.transfer(t, a, pay.map(c => c.id)); this.say(`${t.name} paid everything they had (${tot}M: ${paidWith(pay)})`); pd.idx++; this.checkWin(); return false; }
       pd.stage = 'pay'; return true;
     }
     if (pd.kind === 'sly') { const c = this.removePlaced(t, pd.take); if (c) { this.place(a, c, c.color); this.fxPush({ kind: 'steal', from: t.id, to: a.id, cards: [c] }); } this.say(`${a.name} swiped it`); }

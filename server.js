@@ -155,21 +155,46 @@ function broadcast(room) {
   if (g && g.phase === 'over' && !g.counted && g.winner) { g.counted = true; room.wins = room.wins || {}; room.wins[g.winner] = (room.wins[g.winner] || 0) + 1; room.games = (room.games || 0) + 1; room.paused = null; countLuck(room, g); reportResult(room, g); }
   if (room.paused) { clearTimeout(room.timer); room.timer = null; clearTimeout(room.clock); room.clock = null; room.deadline = null; }
   else armClock(room);
+  armHold(room);
   const info = roomInfo(room), now = Date.now(), snap = seal(room); // finished games and lobbies too: an older snapshot would bring a finished game back to life
   for (const m of room.members) if (m.ws && m.ws.readyState === 1)
-    m.ws.send(JSON.stringify({ t: 'state', now, room: info, snap, game: room.game ? { ...room.game.view(m.id), deadline: room.deadline || null } : null }));
+    m.ws.send(JSON.stringify({ t: 'state', now, room: info, snap, game: room.game ? { ...room.game.view(m.id), deadline: room.deadline || null, answered: answered(room, m.id) } : null }));
   scheduleBots(room);
 }
+// Anything that could be Noped waits 3 to 5 seconds, whether or not that player holds a Nope!. Saying no early is kept secret until the wait is over;
+// playing a Nope! goes straight away. room.holds: one entry per open question, { at: when it ends, no: they let it go }.
+const HOLD = process.env.TEST_FAST_BOTS ? () => 40 : () => 3000 + Math.random() * 2000;
+const holdKey = b => [b.uid, b.idx, b.responder, b.blocked].join(':'), silent = (room, g, b) => !g.hasNope(g.P(b.responder)) || (room.holds[holdKey(b)] || {}).no;
+function armHold(room) {
+  const g = room.game, old = room.holds || {}, now = Date.now(); clearTimeout(room.holdTimer); room.holds = {};
+  if (!g || !g.hold || g.phase === 'over' || room.paused) return;
+  const asks = g.open().filter(b => b.stage === 'respond');
+  for (const b of asks) room.holds[holdKey(b)] = old[holdKey(b)] || { at: now + HOLD(), no: false };
+  const ends = asks.filter(b => silent(room, g, b)).map(b => room.holds[holdKey(b)].at);
+  if (ends.length) room.holdTimer = setTimeout(() => {
+    if (room.game !== g || room.paused) return;
+    for (const b of g.open().filter(b => b.stage === 'respond' && silent(room, g, b) && room.holds[holdKey(b)] && room.holds[holdKey(b)].at <= Date.now())) g.letGo(b.uid);
+    broadcast(room);
+  }, Math.max(1, Math.min(...ends) - now + 2));
+}
+// "let it go" during the wait: remember it and say nothing to the table yet. Returns true if there was something to hold back.
+function letItGo(room, pid) {
+  const g = room.game, b = g.hold && g.pendingFor(pid), h = b && b.stage === 'respond' && (room.holds || {})[holdKey(b)];
+  if (!h || Date.now() >= h.at) return false;
+  h.no = true; return true;
+}
+const answered = (room, pid) => { const g = room.game, b = g.hold && g.pendingFor(pid); return !!(b && b.stage === 'respond' && silent(room, g, b)); }; // nothing left for this player to decide
 function scheduleBots(room) {
   const g = room.game; if (!g || room.timer || g.phase === 'over' || room.paused) return;
-  const who = room.members.find(m => m.bot && g.waiting().includes(m.id));
+  const who = room.members.find(m => m.bot && g.waiting().includes(m.id) && !answered(room, m.id));
   if (!who) return;
   room.timer = setTimeout(() => {
     room.timer = null;
     if (room.game !== g || g.phase === 'over') return;
-    if (!g.waiting().includes(who.id)) return broadcast(room);
+    if (!g.waiting().includes(who.id) || answered(room, who.id)) return broadcast(room);
     try {
       const m = botMove(g, who.id, who.auto ? 'normal' : who.diff || 'normal'), before = g.lastPlay && g.lastPlay.seq;
+      if (m.type === 'respond' && !m.nope && letItGo(room, who.id)) return broadcast(room);
       let err = g.act(who.id, m);
       botTalk(room, g, who, before);
       if (err) {
@@ -255,7 +280,7 @@ function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClo
   room.members = room.members.filter(m => !m.left); room.ready = {}; room.missed = 0; room.actAt = Date.now(); // a bot that covered for someone who left goes too
   for (const m of room.members) if (m.auto) { m.bot = false; m.auto = false; }
   if (room.members.length < 2) { room.game = null; return; } // nobody left to play: back to the lobby
-  room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot })), { pass: !!room.settings.pass, track: true });
+  room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot })), { pass: !!room.settings.pass, track: true, hold: true });
   room.game.gid = Date.now().toString(36); } // one id per game, so a game brought back by a restart can never be reported twice
 // After a game everyone says they're ready, and the next one starts by itself once all of them have.
 const humans = room => room.members.filter(m => !m.left && (!m.bot || m.auto));
@@ -370,7 +395,7 @@ wss.on('connection', ws => {
     if (m.t === 'reclaim' && me.auto) { me.bot = false; me.auto = false; room.game && room.game.say(`🙋 ${me.name} is back in control`, 'big'); clearTimeout(room.timer); room.timer = null; return broadcast(room); }
     if (m.t === 'resetScores' && host) { room.wins = {}; room.games = 0; room.luck = {}; return broadcast(room); }
     if (m.t === 'chat') { const text = String(m.text || '').trim().slice(0, 160); if (!text) return; chat(room, me, text); return broadcast(room); }
-    if (m.t === 'act' && room.game) { if (room.paused) return err('Game is paused'); if (me.bot) return err('A bot is playing for you. Take back control first.'); const e = room.game.act(me.id, m.move); if (e) err(e); else { room.missed = 0; room.actAt = Date.now(); } return broadcast(room); }
+    if (m.t === 'act' && room.game) { if (room.paused) return err('Game is paused'); if (me.bot) return err('A bot is playing for you. Take back control first.'); const e = m.move && m.move.type === 'respond' && !m.move.nope && letItGo(room, me.id) ? null : room.game.act(me.id, m.move); if (e) err(e); else { room.missed = 0; room.actAt = Date.now(); } return broadcast(room); }
   };
   ws.on('close', () => { if (room) try { broadcast(room); } catch (e) { console.error(e); } });
 });

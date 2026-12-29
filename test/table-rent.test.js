@@ -45,4 +45,16 @@ g = Object.assign(Object.create(Game.prototype), JSON.parse(JSON.stringify(g)));
 assert.deepStrictEqual(g.waiting(), ['c']); assert(!pay(g, 'c')); assert.deepStrictEqual(g.waiting(), ['d']); assert(!pay(g, 'd')); assert.strictEqual(g.pending, null);
 g = table({ b: [nope()] }); g = Object.assign(Object.create(Game.prototype), JSON.parse(JSON.stringify(g))); // and so does a new one
 assert(!g.act('b', { type: 'respond', nope: false })); assert(!pay(g, 'b')); assert(!pay(g, 'c')); assert(!pay(g, 'd')); assert.strictEqual(g.pending, null);
+
+// One bill: with nothing to choose, it is paid without asking. b has to pay 5M.
+const owe = (bank, sets = [], hand = []) => {
+  const g = new Game(['a', 'b'].map(id => ({ id, name: id }))), [x, y] = g.players; g.turn = 0; g.phase = 'play'; g.playsLeft = 3;
+  x.hand = [{ id: 'debt', type: 'action', action: 'debt', name: 'Collect', value: 3 }, money(1)]; x.bank = []; y.bank = bank.map(money); y.hand = hand; sets.forEach(p => g.place(y, p, p.colors[0]));
+  assert(!g.act('a', { type: 'play', card: 'debt', target: 'b' })); return g;
+};
+const left = g => g.payable(g.P('b')).length;
+for (const [bank, sets, all] of [[[1, 2], [], true], [[5], [], true], [[3, 4], [], true], [[10], [], true], [[3], [prop('red', 3)], true], [[1], [prop('red', 3)], true], [[3, 4, 1], [], false], [[5, 1], [], false], [[5, 5], [], false]]) {
+  g = owe(bank, sets); assert.strictEqual(g.pending === null, all, JSON.stringify(bank)); assert.strictEqual(left(g) === 0, all);
+}
+g = owe([1, 2], [], [nope()]); assert.strictEqual(g.pendingFor('b').stage, 'respond', 'a Nope! still gets its chance'); assert(!g.act('b', { type: 'respond', nope: false })); assert.strictEqual(left(g), 0); assert.strictEqual(g.pending, null);
 console.log('whole-table charge test passed');

@@ -588,8 +588,8 @@ function askHTML() {
     : pd.kind === 'forced' ? `${actor} wants your <b>${esc(cname(findCard(pd.take)))}</b> for <b>${esc(cname(findCard(pd.give)))}</b>`
     : `${actor} is stealing your <b>${COLORS[pd.color].label}</b> set!`;
   return `<div class="ask"><p>${counter ? `<b>${esc(nameOf(target))}</b> said Nope! Block it with yours?` : what}</p>
-    <div class="ask-b"><button class="btn" ${on(() => move({ type: 'respond', nope: false }))}>${counter ? 'Let it go' : pd.kind === 'pay' ? 'Pay it' : 'Allow it'}</button>
-    <button class="btn primary" ${on(() => move({ type: 'respond', nope: true }))}>Play Nope!</button></div></div>`;
+    ${V.answered ? `<p class="ask-w">${V.hand.some(c => c.action === 'nope') ? 'You let it go.' : 'You have no Nope! to stop it.'} One moment…</p></div>` : `<div class="ask-b"><button class="btn" ${on(() => move({ type: 'respond', nope: false }))}>${counter ? 'Let it go' : pd.kind === 'pay' ? 'Pay it' : 'Allow it'}</button>
+    <button class="btn primary" ${on(() => move({ type: 'respond', nope: true }))}>Play Nope!</button></div></div>`}`;
 }
 const payable = me => [...byValue(me.bank).flatMap(([, cs]) => cs), ...setColors(me).flatMap(col => { const g = me.sets[col]; return [...g.cards, g.house, g.hotel].filter(Boolean); })].filter(c => c.value > 0);
 function togglePay(c) { if (!paySel.delete(c.id)) paySel.add(c.id); marks(); paint($('.paybar'), 'paybar', payBar); if (LEARN) tutPaint(); }
@@ -648,7 +648,7 @@ function showRules() {
     <ul><li>Put money or action cards in your <b>bank</b></li><li>Lay down <b>properties</b></li><li>Play <b>actions</b> (Rent, Heist, Swipe…)</li></ul>
     <p>End with 7 or fewer cards in hand.</p>
     <p><b>Paying:</b> pay from your bank or properties. No change is given. If you can't cover it, you pay everything you have.</p>
-    <p><b>Nope!</b> cancels an action against you, and can be countered by another Nope!</p>
+    <p><b>Nope!</b> cancels an action against you, and can be countered by another Nope! Every play that could be blocked waits a few seconds, so nobody can tell who has one.</p>
     <p><b>Wilds:</b> tap a wild in your sets on your turn to move it. It's free, even after your third play.</p>
     <p><b>Pass 3 (game setting):</b> right after the deal, everyone picks 3 of their 5 cards and hands them to the player on their left. You choose before you see what you're getting.</p></div>
     <div class="opts">${doneBtn('Got it')}</div>`);
@@ -675,6 +675,11 @@ const others = () => V.players.filter(p => p.id !== myId);
 function rentOf(p, col) {
   const g = p.sets[col]; if (!g || !g.cards.length) return 0; const k = COLORS[col];
   let r = k.rent[Math.min(g.cards.length, k.size) - 1]; if (p.complete.includes(col)) { if (g.house) r += 3; if (g.hotel) r += 4; } return r;
+}
+// a wild on the table that a Rent card could use, if only it were set to that color
+function wildFor(me, rent) {
+  for (const from of setColors(me)) for (const card of me.sets[from].cards) { const to = card.type === 'wild' && rent.colors.find(x => x !== from && card.colors.includes(x)); if (to) return { card, from, to }; }
+  return null;
 }
 // What the raised card can do right now: the choices to offer, a line saying what will happen, and the move (null until every choice is made).
 function plan() {
@@ -704,9 +709,10 @@ function plan() {
     return col ? done(lay(col), { type: 'prop', card: id, color: col }, `Play Wild as ${COLORS[col].label}`) : done('Play it as which color?', null, 'Play Wild');
   }
   const bank = say => done(say || `Adds ${c.value}M to your bank`, { type: 'bank', card: id }, `Bank ${c.value}M`);
+  const waste = why => { r.warn = true; return bank(`⚠️ You're banking this as ${c.value}M. ${why}`); }; // not cash: say plainly that the card is given up
   if (c.type === 'money') return bank();
-  if (c.action === 'nope') return bank(`Keep it to block a card, or bank it for ${c.value}M`);
-  if (c.action === 'doublerent') return bank(`Keep it for a Rent card, or bank it for ${c.value}M`);
+  if (c.action === 'nope') return waste("You won't be able to block with it.");
+  if (c.action === 'doublerent') return waste("It won't double any rent.");
 
   // actions can be played or banked; `no` says why playing isn't possible
   const rents = c.type === 'rent' ? c.colors.filter(col => rentOf(me, col) > 0).sort((a, b) => rentOf(me, b) - rentOf(me, a) || ORDER.indexOf(a) - ORDER.indexOf(b)) : [];
@@ -717,8 +723,10 @@ function plan() {
     : c.action === 'sly' || c.action === 'forced' ? !loose.length ? 'Nobody has a loose property to take' : c.action === 'forced' && !setColors(me).some(col => me.sets[col].cards.length) && 'You have no property to give'
     : c.action === 'dealbreaker' ? !heists.length && 'Nobody has a full set yet'
     : lots.length || (c.action !== 'house' && c.action !== 'hotel') ? '' : c.action === 'house' ? 'Needs a full set (not Railroad or Utility)' : 'Needs a full set with a House';
-  chips('how', [{ v: 'play', label: 'Play it', off: !!no }, { v: 'bank', label: 'Bank it', r: `${c.value}M` }], no ? 'bank' : 'play');
-  if (pend.how === 'bank') return bank(no ? `${no}. Bank it for ${c.value}M?` : '');
+  const flip = c.type === 'rent' && no && wildFor(me, c); // a wild that could be this color but is set to another one
+  chips('how', [...(flip ? [{ v: 'flip', label: 'Switch Wild' }] : []), { v: 'play', label: 'Play it', off: !!no }, { v: 'bank', label: 'Bank it', r: `${c.value}M` }], flip ? 'flip' : no ? 'bank' : 'play');
+  if (pend.how === 'flip') return done(`Your Wild is set to ${COLORS[flip.from].label}, so this can't charge rent. Switch it to ${COLORS[flip.to].label} first, then play this.`, { flip }, 'Switch Wild');
+  if (pend.how === 'bank') return waste(no && !flip ? `${no}.` : c.type === 'rent' ? "It won't charge rent." : `${nameFor(c)} won't be used.`);
   const verb = `Play ${nameFor(c)}`, base = { type: 'play', card: id };
   if (c.type === 'rent') {
     const col = colorChips(rents, x => `${rentOf(me, x)}M`, rents[0]), dbl = V.playsLeft >= 2 && V.hand.find(x => x.action === 'doublerent');
@@ -791,7 +799,7 @@ function drawPend() {
           ${chips.length ? `<div class="pd-opts" data-keep>${chips.map(group).join('')}</div>` : ''}</div>
         ${picks.length ? `<div class="pd-picks" data-keep>${picks.map(g => `<h3>${esc(g.title)}</h3><div class="pickgrid ${g.key}">${g.items.map(x => item(g, x)).join('')}</div>`).join('')}</div>` : ''}
         ${below ? `<div class="pd-picks few" data-keep>${many.map(group).join('')}</div>` : ''}
-        <p class="pd-say" role="status">${esc(r.say)}</p>
+        <p class="pd-say ${r.warn ? 'warn' : ''}" role="status">${esc(r.say)}</p>
         ${pairHTML({ no: ['Put back', () => lower()], yes: r.verb ? [r.verb, confirmPend, !r.move] : null })}
       </div>`;
   });
@@ -816,6 +824,7 @@ function lower(now) {
 }
 function confirmPend() {
   const r = pend && plan(); if (!r || !r.move) return;
+  if (r.move.flip) { const { card, from, to } = r.move.flip; lower(true); raise(card, from); if (pend) { pend.color = to; drawPend(); } return; } // nothing is played yet: straight to moving the wild
   const was = pend, el = $('.pd-card'); endPend(); sent = was.card.id; // from here a second tap finds nothing to play
   if (move(r.move) === false) { pend = was; sent = null; $('#app').inert = true; return; } // offline: it stays raised
   if (!LEARN) S.set('dr_played', true);

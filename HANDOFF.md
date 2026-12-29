@@ -2,6 +2,14 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-29 · Claude (Nope! wait, wild and banking warnings, forced payments)
+- **State:** committed locally on `claude/nope-wait`, not pushed. A push restarts the server, so wait for Nick's OK.
+- **Nope! wait:** a play used to go straight through unless the target held a Nope!, so a pause gave it away. Now `hold` games stop at every play that could be Noped, and `armHold` in `server.js` lets it go after 3 to 5 seconds. Someone with a Nope! who says no early is kept secret until then (`room.holds`, never sent out). Playing a Nope! lands at once, and the answer to it gets the same wait. Bots wait too. Games already running keep the old behavior.
+- **Known limit:** someone with a Nope! who thinks for longer than 5 seconds still gives it away.
+- **Rent and wilds:** a Rent card that can't charge because your wild is set to another color now says so, and the check button goes to moving the wild. It used to select Bank it. Banking any card that isn't cash shows a yellow warning.
+- **Payments:** if every card you have is needed to cover a bill, it all goes without asking (`resolve` in `game.js`). Before, that only happened when you were short or exact. An any-color wild is worth 0M and still can't be used to pay.
+- **Checked:** all npm test files, new `test/nope-wait.test.js` (real timing; the rest of the table sees the same thing either way) and new cases in `table-rent.test.js`; screens at 320x568, 375x812, 1366x768, 1920x1080. Not tried on a real phone.
+
 ## 2026-12-29 · Claude (why you won or lost)
 - **State:** live since 2026-12-29.
 - **Breakdown:** `odds.js` now splits every change in win chance into cards, timing, others' draws, passing, own turns and others' turns. With the even start they add up exactly to 100 or 0. "Cards" uses `WORTH` (what a card is worth on an average draw, from `tools/fit-worth.js`); timing is the rest of that draw. `story()` goes to players only after the game: a short verdict on the scoreboard and a See why screen with the biggest moments. Also saved with each match (`meta.luck.parts`, `moments`).
