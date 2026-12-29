@@ -24,7 +24,7 @@ const heads = D => D.ps.map((p, i) => `<th scope="col"><i class="key" style="bac
 function says(D, e, plain) {
   const nm = i => plain ? D.ps[i].name : esc(D.ps[i].name), ls = ids => plain ? D.list(ids) : `<b>${esc(D.list(ids))}</b>`;
   if (e.how === 'deal') return 'Opening hands and who goes first';
-  if (e.how === 'pass') return 'Everyone passed 3 cards';
+  if (e.how === 'pass') return `Everyone passed ${e.hands[0].length} cards ${V.passTo || 'left'}`;
   if (e.how === 'move') return 'Moved a wild';
   if (e.how === 'end') return 'Ended the turn';
   const extra = (e.x || []).map(([i, id]) => ` ${i === e.by ? 'with' : `· ${nm(i)} answered with`} ${ls([id])}`).join('');
@@ -36,7 +36,7 @@ function says(D, e, plain) {
 // what became of a card player i got at entry k of the log
 function fate(D, id, i, k) {
   for (const e of D.log.slice(k + 1)) {
-    if (e.how === 'pass' && e.hands[i].includes(id)) return `Passed to ${esc(D.ps[(i + 1) % D.n].name)}`;
+    if (e.how === 'pass' && e.hands[i].includes(id)) return `Passed to ${esc(passedTo(i).name)}`;
     if (e.by === i && e.how !== 'draw' && e.c && e.c.includes(id)) return `Turn ${e.t}: ${says(D, e)} <em class="${cls(e.d[i])}">${signed(e.d[i]) || 0}</em>`;
     if ((e.x || []).some(([j, x]) => j === i && x === id)) return `Turn ${e.t}: used on ${esc(D.ps[e.by].name)}'s play`.replace(e.by === i ? /used on .*/ : /$^/, 'played with another card');
   }
@@ -97,7 +97,7 @@ const TABS = {
       if (e.t !== t) { t = e.t; const next = D.log.findIndex((x, j) => j > k && x.t !== t), end = D.at[next < 0 ? D.log.length - 1 : next - 1]; out += `<tr class="turn"><th scope="row">${t ? `Turn ${t} · ${esc(D.ps[D.turnOf(t).by].name)}` : 'Start'}</th>${end.map(v => `<td>${pct(v)}</td>`).join('')}</tr>`; }
       if (e.how === 'end' && !e.d.some(x => Math.round(x))) return;
       out += `<tr><th scope="row">${says(D, e)}</th>${deltas(D, e)}</tr>`;
-      if (e.hands) e.hands.forEach((h, i) => out += `<tr class="sub"><th scope="row" colspan="${D.n + 1}">${e.how === 'pass' ? `${esc(D.ps[i].name)} → ${esc(D.ps[(i + 1) % D.n].name)}` : esc(D.ps[i].name)}: ${esc(D.list(h))}</th></tr>`);
+      if (e.hands) e.hands.forEach((h, i) => out += `<tr class="sub"><th scope="row" colspan="${D.n + 1}">${e.how === 'pass' ? `${esc(D.ps[i].name)} → ${esc(passedTo(i).name)}` : esc(D.ps[i].name)}: ${esc(D.list(h))}</th></tr>`);
     });
     return `<p class="cap">Bold rows show everyone's chance when that turn ended. The rows under them show how much each card moved it.</p><table class="log n${D.n}"><thead><tr><th></th>${heads(D)}</tr></thead><tbody>${out}</tbody></table>`;
   }],

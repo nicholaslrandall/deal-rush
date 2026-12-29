@@ -461,10 +461,10 @@ const cname = c => !c ? 'a card' : c.type === 'wild' ? `Wild (${COLORS[c.color].
 // ---------- the table, one function per region ----------
 const mine = () => V.players.find(p => p.id === myId);
 const canPlay = () => !!V && V.turn === myId && V.phase === 'play' && !V.pending && !V.winner && !lobby.paused;
-// how many cards you have to pick out of your hand right now: to discard, or to pass to your left at the start
-const picking = () => !V || V.winner ? 0 : V.phase === 'discard' && V.turn === myId ? V.hand.length - 7 : V.phase === 'pass' && V.waiting.includes(myId) ? 3 : 0;
+// how many cards you have to pick out of your hand right now: to discard, or to pass on at the start
+const picking = () => !V || V.winner ? 0 : V.phase === 'discard' && V.turn === myId ? V.hand.length - 7 : V.phase === 'pass' && V.waiting.includes(myId) ? 2 : 0;
 const handKey = () => lobby.code + V.phase + V.hand.map(c => c.id).join();
-const leftOfMe = () => V.players[(V.players.findIndex(p => p.id === myId) + 1) % V.players.length];
+const passedTo = i => V.players[(i + (V.passTo === 'right' ? V.players.length - 1 : 1)) % V.players.length]; // who player number i passes to
 const asked = () => !!V && !V.winner && !!V.pending && V.pending.stage === 'respond' && V.pending.responder === myId;
 const pips = n => `<span class="t-pips ${n >= 2 ? 'hot' : ''}" aria-label="${n} of 3 full sets">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
 function goHome() {
@@ -475,7 +475,7 @@ const DRAW = {
   // whoever the table is waiting for, and how long they have
   top() {
     const me = V.needs === myId, turn = V.turn === V.needs && V.phase !== 'pass';
-    const text = V.winner ? 'Game over' : V.phase === 'pass' && me ? 'Pass 3 cards' : V.waiting.length > 1 && !me ? `Waiting for ${V.waiting.length} players` : me ? (turn ? 'Your turn' : 'Your move') : turn ? `${nameOf(V.turn)}'s turn` : `Waiting for ${nameOf(V.needs)}`;
+    const text = V.winner ? 'Game over' : V.phase === 'pass' && me ? 'Pass 2 cards' : V.waiting.length > 1 && !me ? `Waiting for ${V.waiting.length} players` : me ? (turn ? 'Your turn' : 'Your move') : turn ? `${nameOf(V.turn)}'s turn` : `Waiting for ${nameOf(V.needs)}`;
     return `<button class="t-ic" aria-label="Home" ${on(goHome)}>🏠</button>
       <div class="t-turn ${me && !V.winner ? 'me' : ''}" role="status"><b>${esc(text)}</b>${V.deadline && !V.winner ? '<span class="t-clock"><span data-clock></span><i data-arc></i></span>' : ''}</div>
       ${PHONE() || LEARN ? '' : `<button class="t-ic ${panelOn ? 'on' : ''}" aria-label="Chat and turn log" aria-pressed="${panelOn}" title="Chat and turn log (C)" ${on(() => setPanel(!panelOn))}>💬${dotHTML()}</button>`}
@@ -509,9 +509,9 @@ const DRAW = {
       return `<span>Pick <b>${need}</b> to discard</span>${pairHTML({ no: ['Clear', () => { sel.clear(); marks(); redock(); }, !sel.size], yes: ['Discard', () => { if (sel.size === need && move({ type: 'discard', cards: [...sel] }) !== false) sel.clear(); }, !ready] })}`;
     }
     if (V.phase === 'pass' && !V.winner) {
-      const to = esc(leftOfMe().name);
+      const to = esc(passedTo(V.players.findIndex(p => p.id === myId)).name);
       return !picking() ? `<span>Passed to <b>${to}</b>. Waiting for the others</span>`
-        : `<span>Pick <b>3</b> to pass to <b>${to}</b></span>${pairHTML({ no: ['Clear', () => { sel.clear(); marks(); redock(); }, !sel.size], yes: ['Pass', () => { if (sel.size === 3 && move({ type: 'pass', cards: [...sel] }) !== false) sel.clear(); }, sel.size !== 3] })}`;
+        : `<span>Pick <b>2</b> to pass ${V.passTo} to <b>${to}</b></span>${pairHTML({ no: ['Clear', () => { sel.clear(); marks(); redock(); }, !sel.size], yes: ['Pass', () => { if (sel.size === 2 && move({ type: 'pass', cards: [...sel] }) !== false) sel.clear(); }, sel.size !== 2] })}`;
     }
     if (asked()) return askHTML();
     if (!canPlay()) return '';
@@ -632,7 +632,7 @@ function showRules() {
     <p><b>Paying:</b> pay from your bank or properties. No change is given. If you can't cover it, you pay everything you have.</p>
     <p><b>Nope!</b> cancels an action against you, and can be countered by another Nope! Every play that could be blocked waits a few seconds, so nobody can tell who has one.</p>
     <p><b>Wilds:</b> tap a wild in your sets on your turn to move it. It's free, even after your third play.</p>
-    <p><b>Pass 3 (game setting):</b> right after the deal, everyone picks 3 of their 5 cards and hands them to the player on their left. You choose before you see what you're getting.</p></div>
+    <p><b>Pass 2 (game setting):</b> right after the deal, everyone picks 2 of their 5 cards and hands them to the player next to them. It goes left one game and right the next. You choose before you see what you're getting.</p></div>
     <div class="opts">${doneBtn('Got it')}</div>`);
 }
 
@@ -1015,7 +1015,7 @@ function settingsHTML(host) {
   return `<div class="panel"><h3>Game settings${host ? '' : ' (host)'}</h3>
     ${row('Turn timer', 'timer', [[0, 'Off'], [30, '30s'], [40, '40s'], [60, '60s'], [90, '90s']])}
     ${row('Bot speed', 'speed', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['fast', 'Fast']])}
-    ${row(V && !V.winner ? 'Pass 3 (next game)' : 'Pass 3', 'pass', [[false, 'Off'], [true, 'On']])}
+    ${row(V && !V.winner ? 'Pass 2 (next game)' : 'Pass 2', 'pass', [[false, 'Off'], [true, 'On']])}
     ${V ? '' : row('Bot level', 'diff', LEVELS)}</div>`;
 }
 function toggleSort() { sortHand = !sortHand; S.set('dr_sort', sortHand); render(); }

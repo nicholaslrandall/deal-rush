@@ -35,6 +35,11 @@ setTimeout(() => { console.error('timed out'); child && child.kill(); process.ex
     await say(a, { t: 'restore', snap, token: 'tokA' }); assert.equal(state(a).game.winner, 'A'); assert.equal(state(a).room.wins.A, 1); snap = state(a).snap;
   }
   await wait(100); assert.equal(reports.length, 1, 'one game, one report');
+  // the side cards are passed to switches every game, also after a restart
+  const p = table('PPPP', ['A', 'B'], { more: { settings: { timer: 0, speed: 'normal', pass: true }, passTo: 'left' } });
+  await say(a, { t: 'restore', snap: p.snap, token: 'tokA' }); await say(a, p.win); const won = state(a).snap; reports.pop();
+  await stop(); await boot(); a = await open('A'); b = await open('B'); await say(a, { t: 'restore', snap: won, token: 'tokA' }); await say(b, { t: 'join', code: 'PPPP', token: 'tokB' });
+  await say(a, { t: 'ready' }); await say(b, { t: 'ready' }); assert.equal(state(a).game.phase, 'pass'); assert.equal(state(a).game.passTo, 'right');
   // even an old save of the same game reports under the same id, which the hub ignores
   await stop(); await boot(); a = await open('A'); b = await open('B');
   await say(a, { t: 'restore', snap: t.snap, token: 'tokA' }); await say(a, t.win); await wait(100);

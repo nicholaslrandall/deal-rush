@@ -2,6 +2,11 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-29 · Claude (Pass 2, switching sides)
+- **State:** live since 2026-12-29.
+- **Changed:** Pass 3 is now Pass 2 (`PASS` in `game.js`, and the 2s in `public/app.js`). The side switches every game: left first, then right (`room.passTo` in `server.js`, saved with the room so a restart doesn't reset it). With 2 players both sides are the same person.
+- **Checked:** all npm test files, with new cases in `pass.test.js` and `endgame.test.js`; both sides in a browser at 320x568, 375x812, 1366x768 and 1920x1080. Not tried on a real phone.
+
 ## 2026-12-29: Game stats rebuilt around the table
 - `brain.js` reads the table (needed cards, sets to steal, what others hold, turns until they can win); `odds.js` uses it for the chart and for the worth of each card. The fixed card value table is gone: a card is priced where it was drawn, against random cards.
 - Checked on 78 tables played out 90 times each: typical miss 7.7 points, was 10.5.

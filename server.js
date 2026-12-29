@@ -1,6 +1,6 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const { WebSocketServer } = require('ws');
-const { Game } = require('./game');
+const { Game, PASS } = require('./game');
 const { botMove, choosePay, LEVELS } = require('./bot');
 const { expectedWins } = require('./luck'), { luckyWins, story, moments, PARTS } = require('./odds');
 
@@ -99,7 +99,7 @@ const SNAP_KEY = process.env.SNAP_KEY ? crypto.createHash('sha256').update(proce
   : NEXUS_KEY ? crypto.createHmac('sha256', NEXUS_KEY).update('deal-rush-snapshot').digest() : crypto.randomBytes(32);
 function seal(room) {
   const g = room.game, plainGame = g ? JSON.parse(JSON.stringify(g)) : null;
-  const data = { v: 1, code: room.code, host: room.host, settings: room.settings, wins: room.wins, games: room.games, luck: room.luck, chat: (room.chat || []).slice(-60),
+  const data = { v: 1, code: room.code, host: room.host, settings: room.settings, wins: room.wins, games: room.games, luck: room.luck, passTo: room.passTo, chat: (room.chat || []).slice(-60),
     paused: room.paused || null, ready: room.ready || {}, actAt: room.actAt || 0, members: room.members.map(({ ws, ...m }) => m), game: plainGame, at: Date.now() };
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', SNAP_KEY, iv);
   const body = Buffer.concat([c.update(zlib.deflateSync(JSON.stringify(data))), c.final()]);
@@ -121,7 +121,7 @@ function alive(r) {
   return Date.now() - (r.actAt || r.at || 0) < (solo ? 1440 : r.paused && r.paused.by ? 120 : 15) * MIN;
 }
 function restoreRoom(data) {
-  const room = { code: data.code, host: data.host, settings: data.settings || { timer: 60, speed: 'normal' }, wins: data.wins || {}, games: data.games || 0, luck: data.luck || {},
+  const room = { code: data.code, host: data.host, settings: data.settings || { timer: 60, speed: 'normal' }, wins: data.wins || {}, games: data.games || 0, luck: data.luck || {}, passTo: data.passTo,
     chat: data.chat || [], paused: data.paused || null, ready: data.ready || {}, actAt: data.actAt || data.at, members: data.members.map(m => ({ ...m, ws: null })), timer: null, game: null };
   if (data.game) { room.game = Object.assign(Object.create(Game.prototype), data.game); }
   if (room.paused) room.paused.left = room.paused.left || null;
@@ -199,7 +199,7 @@ function scheduleBots(room) {
       botTalk(room, g, who, before);
       if (err) {
         const pd = g.pendingFor(who.id);
-        const fb = g.phase === 'pass' ? { type: 'pass', cards: g.P(who.id).hand.slice(0, 3).map(c => c.id) } : pd ? (pd.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(who.id), pd.amount) } : { type: 'respond', nope: false })
+        const fb = g.phase === 'pass' ? { type: 'pass', cards: g.P(who.id).hand.slice(0, PASS).map(c => c.id) } : pd ? (pd.stage === 'pay' ? { type: 'pay', cards: choosePay(g, g.P(who.id), pd.amount) } : { type: 'respond', nope: false })
           : g.phase === 'discard' ? { type: 'discard', cards: g.P(who.id).hand.slice(0, g.P(who.id).hand.length - 7).map(c => c.id) } : { type: 'end' };
         err = g.act(who.id, fb);
         if (err) console.error('bot stuck', err, m);
@@ -280,7 +280,8 @@ function startGame(room) { clearTimeout(room.timer); room.timer = null; clearClo
   room.members = room.members.filter(m => !m.left); room.ready = {}; room.missed = 0; room.actAt = Date.now(); // a bot that covered for someone who left goes too
   for (const m of room.members) if (m.auto) { m.bot = false; m.auto = false; }
   if (room.members.length < 2) { room.game = null; return; } // nobody left to play: back to the lobby
-  room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot })), { pass: !!room.settings.pass, track: true, hold: true });
+  if (room.settings.pass) room.passTo = room.passTo === 'left' ? 'right' : 'left'; // the side changes every game
+  room.game = new Game(room.members.map(m => ({ id: m.id, name: m.name, bot: m.bot })), { pass: room.settings.pass && room.passTo, track: true, hold: true });
   room.game.gid = Date.now().toString(36); } // one id per game, so a game brought back by a restart can never be reported twice
 // After a game everyone says they're ready, and the next one starts by itself once all of them have.
 const humans = room => room.members.filter(m => !m.left && (!m.bot || m.auto));
