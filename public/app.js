@@ -848,7 +848,7 @@ function effects() {
   if (wasPassing && V.phase !== 'pass' && V.got) toast(`${nameOf(V.got.from)} passed you ${V.got.cards.map(id => V.hand.find(c => c.id === id)).filter(Boolean).map(handName).join(', ')}`, 6000);
   wasPassing = V.phase === 'pass';
   const turn = wasPassing ? '' : V.turn; // nobody's turn has started while cards are being passed
-  if (turn !== lastTurn) { const was = lastTurn; lastTurn = turn; if (was !== null && V.turn === myId && !V.winner) { const sp = document.getElementById('spot'), busy = sp && sp.classList.contains('show'); setTimeout(() => { banner('Your turn'); SFX.play('turn'); }, busy ? 300 : 0); } }
+  if (turn !== lastTurn) { const was = lastTurn; lastTurn = turn; if (was !== null && turn === myId && !V.winner) { const sp = document.getElementById('spot'), busy = sp && sp.classList.contains('show'); setTimeout(() => { banner('Your turn'); SFX.play('turn'); }, busy ? 300 : 0); } }
   if (V.winner && V.winner !== lastWinner) { lastWinner = V.winner; if (!LEARN) window.NexusCoins?.afterGame("deal-rush"); confetti(V.winner === myId ? 160 : 60); SFX.play(V.winner === myId ? 'win' : 'lose_game'); }
   if (!V.winner) lastWinner = null;
 }
