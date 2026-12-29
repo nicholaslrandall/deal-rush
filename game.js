@@ -67,7 +67,7 @@ class Game {
   }
   get cur() { return this.players[this.turn]; }
   P(id) { return this.players.find(p => p.id === id); }
-  fxPush(o) { this.fxSeq = (this.fxSeq || 0) + 1; this.fx.push({ seq: this.fxSeq, ...o }); if (this.fx.length > 20) this.fx.shift(); }
+  fxPush(o) { this.fxSeq = (this.fxSeq || 0) + 1; this.fx.push({ seq: this.fxSeq, ...o }); if (this.fx.length > 20) this.fx.shift(); if (this.odds) require('./odds').result(this, o); }
   say(s, k = '') { this.log.push({ n: this.turnNo || 0, s, k }); if (this.log.length > 400) this.log.shift(); }
   leftOf(p) { return this.players[(this.players.indexOf(p) + 1) % this.players.length]; }
   // Everyone picks first; the cards only change hands once the last player has chosen.
@@ -198,7 +198,7 @@ class Game {
     if (m.type === 'play') return this.playAction(p, card, m);
     return 'Unknown move';
   }
-  show(p, card, how) { this.seq = (this.seq || 0) + 1; this.lastPlay = { seq: this.seq, by: p.id, card, how, turn: this.turnNo }; }
+  show(p, card, how) { this.seq = (this.seq || 0) + 1; this.lastPlay = { seq: this.seq, by: p.id, card, how }; if (this.odds) require('./odds').shown(this, p.id, card, how); }
   spend(p, card) { this.show(p, card, 'play'); this.takeHand(p, card.id); this.discard.push(card); this.playsLeft--; }
   // The turn ends by itself after the third play, unless that player has a wild on the table: moving it is free, so they get to do it and end the turn themselves.
   after() { this.checkWin(); if (this.phase === 'over') return; if (!this.pending && this.playsLeft <= 0 && !Object.values(this.cur.sets).some(s => s.cards.some(c => c.type === 'wild'))) this.endTurn(); }

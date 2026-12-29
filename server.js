@@ -2,7 +2,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { WebSocketServer } = require('ws');
 const { Game } = require('./game');
 const { botMove, choosePay, LEVELS } = require('./bot');
-const { expectedWins } = require('./luck'), { luckyWins, story, PARTS } = require('./odds');
+const { expectedWins } = require('./luck'), { luckyWins, story, moments, PARTS } = require('./odds');
 
 const PORT = process.env.PORT || 3000;
 const IS_PROD = !!process.env.RENDER || process.env.NODE_ENV === 'production';
@@ -86,7 +86,7 @@ function reportResult(room, g) {
   // kept with the match so luck can be totalled or re-tuned later: wins from luck, card numbers, (v2) win chance after every draw, the parts of luck and play, and the biggest moments, in the same order as `players`
   const luck = g.luck ? { x: ranked.map(p => +g.luck[p.id].toFixed(3)), dealt: ranked.map(p => p.dealt.map(c => c.slice(1)).join(' ')),
     ...(g.odds && { v: 2, run: ranked.map(p => g.odds.run.map(o => o[g.players.indexOf(p)]).join(' ')) }),
-    ...(g.odds && g.odds.parts && { parts: ranked.map(p => PARTS.map(k => Math.round(g.odds.parts[k][g.players.indexOf(p)] * 100)).join(' ')), moments: g.odds.moments.map(m => [m.t, ranked.findIndex(p => p.id === m.by), m.how, m.cards.map(c => c.id.slice(1)).join('+'), ...ranked.map(p => m.d[g.players.indexOf(p)])].join(' ')) }) } : undefined;
+    ...(g.odds && g.odds.log && { parts: ranked.map(p => PARTS.map(k => Math.round(g.odds.parts[k][g.players.indexOf(p)] * 100)).join(' ')), moments: moments(g).map(m => [m.t, ranked.indexOf(g.players[m.by]), m.how, m.c.map(c => c.slice(1)).join('+'), ...ranked.map(p => Math.round(m.d[g.players.indexOf(p)]))].join(' ')) }) } : undefined;
   const body = JSON.stringify({ game: 'deal-rush', matchId: `${room.code}-${room.games}-${g.gid || 'old'}`, players, meta: { bots: players.filter(p=>p.bot).map(p=>p.diff), room: room.code, turns: g.turnNo || 0, luck } });
   fetch(NEXUS_URL + '/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + NEXUS_KEY }, body, signal: AbortSignal.timeout(8000) })
     .then(r => { if (!r.ok) console.error('nexus report failed', r.status); })

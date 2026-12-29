@@ -544,27 +544,6 @@ function tipHTML(c) {
 }
 
 function isHost() { const me = lobby.members.find(m => m.id === myId); return lobby.host === myId || (lobby.hostOffline && me && !me.bot); }
-// ---------- why the game went the way it did (from story() in odds.js, sent once it is over) ----------
-const signed = n => (n = Math.round(n), (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n));
-function verdict(p) {
-  const say = (n, good, bad, mid) => n >= 8 ? good : n <= -8 ? bad : mid;
-  return [say(p.cards, 'Good cards', 'Bad cards', 'Average cards'), say(p.timing, 'good timing', 'bad timing', 'normal timing'), say(p.draws, 'others drew badly', 'others drew well', '')].filter(Boolean).join(', ');
-}
-function showStory() {
-  const { parts, moments } = lobby.story, ps = V.players, n = ps.length;
-  const rows = [['Even start', () => 100 / n, 1], ['Cards', 'cards'], ['Timing', 'timing'], ["Others' draws", 'draws'], ...(ps.some(p => Math.round(parts[p.id].pass)) ? [['Passing', 'pass']] : []), ['Own turns', 'mine'], ["Others' turns", 'theirs'], ['Finish', p => p.id === V.winner ? 100 : 0, 1]];
-  const cell = (p, f, plain) => { const v = plain ? f(p) : parts[p.id][f], k = Math.round(v); return `<td class="${plain ? 'tot' : k >= 8 ? 'up' : k <= -8 ? 'down' : ''}">${plain ? k + (n > 3 ? '' : '%') : signed(v)}</td>`; };
-  const big = moments.slice().sort((a, b) => Math.max(...b.d.map(Math.abs)) - Math.max(...a.d.map(Math.abs))).slice(0, 5).sort((a, b) => a.t - b.t);
-  const what = m => `${esc(nameOf(m.by))} ${m.how === 'draw' ? 'drew' : m.how === 'bank' ? 'banked' : 'played'} ${esc(m.cards.map(handName).join(' + '))}`;
-  openModal(() => `<h2>Why it went that way</h2><div class="sub">How each thing moved everyone's chance to win</div>
-    <div class="story"><table class="n${n}"><thead><tr><th></th>${ps.map(p => `<th scope="col" class="${p.id === myId ? 'me' : ''}">${esc(p.name)}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map(([label, f, plain]) => `<tr><th scope="row">${label}</th>${ps.map(p => cell(p, f, plain)).join('')}</tr>`).join('')}</tbody></table>
-      <h3>Biggest moments</h3>
-      ${big.map(m => `<div class="mo"><b>Turn ${m.t}: ${what(m)}</b><span>${m.d.map((x, i) => [ps[i], x]).filter(x => x[1]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([p, x]) => `${esc(p.name)} <em class="${x > 0 ? 'up' : 'down'}">${signed(x)}</em>`).join(' · ')}</span></div>`).join('') || '<p>No single card swung this one.</p>'}
-      <h3>What the rows mean</h3>
-      <p><b>Cards:</b> how good your cards usually are. <b>Timing:</b> whether they came when you could use them, like a Heist with a set to steal, or a color you needed. <b>Others' draws:</b> what the rest of the table drew. <b>Own turns</b> and <b>others' turns:</b> what changed from the cards played, stolen, blocked and paid.</p></div>
-    <div class="opts">${doneBtn('Got it')}</div>`);
-}
 function scoreHTML() {
   if (!lobby.games) return '';
   const rows = lobby.members.map(m => [m, lobby.wins[m.id] || 0]).sort((a, b) => b[1] - a[1]);
@@ -574,7 +553,7 @@ function scoreHTML() {
   const extra = m => !any ? '' : `${deal ? `<em>${deal[m.id] === undefined ? '–' : pts(deal[m.id] - 1 / Object.keys(deal).length)}</em>` : ''}<em class="${luck[m.id] && luck[m.id].w > luck[m.id].x ? 'up' : ''}">${vs(luck[m.id])}</em>`;
   return `<div class="score"><div class="sh">🏆 Scoreboard · ${lobby.games} game${lobby.games > 1 ? 's' : ''}</div>
     ${any ? `<div class="sr cols"><span></span>${deal ? '<em>Luck</em>' : ''}<em>Vs luck</em><b>Wins</b></div>` : ''}${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)} ${lvTag(m.id)}</span>${extra(m)}<b>${n}</b>${story && story.parts[m.id] ? `<small>${verdict(story.parts[m.id])}</small>` : ''}</div>`).join('')}
-    ${any ? `<p class="sn">${deal ? '<b>Luck:</b> how much the draws helped or hurt your chance to win this game, given everything on the table at the time. ' : ''}<b>Vs luck:</b> your wins minus what luck alone was worth. Highest played best.</p>` : ''}${story ? `<button class="btn small" ${on(showStory)}>📊 See why</button>` : ''}</div>`;
+    ${any ? `<p class="sn">${deal ? '<b>Luck:</b> how much the draws helped or hurt your chance to win this game, given everything on the table at the time. ' : ''}<b>Vs luck:</b> your wins minus what luck alone was worth. Highest played best.</p>` : ''}${story ? `<button class="btn small" ${on(() => showStats())}>📊 Full game stats</button>` : ''}</div>`;
 }
 function pauseHTML() {
   const p = lobby.paused; if (!p || !V || V.winner) return '';

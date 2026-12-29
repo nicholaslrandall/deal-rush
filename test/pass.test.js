@@ -1,7 +1,7 @@
 // Pass 3: everyone hands 3 cards to their left before the first turn. Also checks the luck score that watches every draw.
 // Run: node test/pass.test.js
 const assert = require('node:assert/strict'), { spawn } = require('node:child_process'), path = require('node:path'), WebSocket = require('ws');
-const { Game, buildDeck } = require('../game'), { botMove, LEVELS } = require('../bot'), { chances, luckyWins, story } = require('../odds');
+const { Game, buildDeck } = require('../game'), { botMove, LEVELS } = require('../bot'), { chances, luckyWins, story, moments } = require('../odds');
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`), total = o => Object.values(o).reduce((a, b) => a + b, 0), ids = h => h.map(c => c.id);
 
 for (const n of [2, 3, 5]) { // the cards move left, all at once, and nothing is lost
@@ -28,14 +28,17 @@ for (const pass of [true, false]) for (const level of LEVELS) { // whole games w
     if (g.act(w, botMove(g, w, level))) g.act(w, pd ? (pd.stage === 'pay' ? { type: 'pay', cards: g.payable(g.P(w)).map(c => c.id) } : { type: 'respond' }) : { type: 'end' });
   }
   assert.equal(g.phase, 'over'); near(total(luckyWins(g)), 1); assert.ok(Object.values(luckyWins(g)).every(Number.isFinite)); assert.ok(g.odds.run.length > 3);
-  const { parts, moments } = story(g), lucky = luckyWins(g); assert.ok(moments.length && moments.length <= 10);
+  const { parts, log, cards } = story(g), lucky = luckyWins(g); assert.ok(moments(g).length && moments(g).length <= 10);
+  g.players.forEach((p, i) => assert.ok(Math.abs(100 / 3 + log.reduce((s, e) => s + e.d[i], 0) - (p.id === g.winner ? 100 : 0)) < 1, 'the log adds up to the result'));
+  assert.equal(log[0].how, 'deal'); assert.equal(log[1].how, pass ? 'pass' : 'draw'); assert.ok(log.every(e => [...(e.c || []), ...(e.x || []).map(x => x[1])].every(id => cards[id])));
+  assert.ok(log.filter(e => ['prop', 'bank', 'play'].includes(e.how)).length + log.reduce((s, e) => s + (e.x || []).length, 0) === g.seq, 'every card played is in the log');
   for (const p of g.players) { // an even share plus every part is exactly how it ended, and the luck parts are the luck score
     const q = parts[p.id]; assert.ok(Math.abs(100 / 3 + total(q) - (p.id === g.winner ? 100 : 0)) < 1e-6); assert.ok(Math.abs(q.cards + q.timing + q.draws - 100 * (lucky[p.id] - 1 / 3)) < 1e-6);
     if (!pass) near(q.pass, 0);
   }
 }
 { // a game that was already running when the parts were added still finishes and gets its luck score, just no story
-  const g = new Game(['a', 'b'].map(id => ({ id, name: id, bot: true })), { track: true }); for (const k of ['parts', 'moments', 'last', 'who']) delete g.odds[k];
+  const g = new Game(['a', 'b'].map(id => ({ id, name: id, bot: true })), { track: true }); for (const k of ['log', 'now', 'turn']) delete g.odds[k];
   for (let n = 0; g.phase !== 'over' && n < 3000; n++) { const w = g.waiting()[0]; if (g.act(w, botMove(g, w, 'normal'))) break; }
   near(total(luckyWins(g)), 1); assert.equal(story(g), null);
 }

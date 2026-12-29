@@ -2,6 +2,12 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-29 · Claude (full game stats)
+- **State:** a demo for Nick, committed locally on `claude/full-stats` on top of the Nope! wait. Not pushed. Wait for Nick's OK.
+- **What:** the end screen button is now "Full game stats" with four tabs (`public/stats.js`): Overview (win chance chart, where the result came from, biggest moments), Turns (every draw and play and what it did to each player's chance), Cards (each player's cards, usual value and timing, drawn against average) and Players (counts, money, stealing, best and worst play).
+- **How:** `g.odds.log` in `odds.js` records every draw and play. It holds hidden cards, so it is only sent once the game is over (`story()`). It replaces the old ten-moment list; the saved result still gets the ten biggest. A game that was already running when this goes live ends without the stats button.
+- **Checked:** the log adds up to 100 or 0 for each player and has every card played (`pass.test.js`); demo games at 320x568, 375x812, 1366x768, 1920x1080 with 3 and 5 players. Not tried on a real phone.
+
 ## 2026-12-29 · Claude (Nope! wait, wild and banking warnings, forced payments)
 - **State:** committed locally on `claude/nope-wait`, not pushed. A push restarts the server, so wait for Nick's OK.
 - **Nope! wait:** a play used to go straight through unless the target held a Nope!, so a pause gave it away. Now `hold` games stop at every play that could be Noped, and `armHold` in `server.js` lets it go after 3 to 5 seconds. Someone with a Nope! who says no early is kept secret until then (`room.holds`, never sent out). Playing a Nope! lands at once, and the answer to it gets the same wait. Bots wait too. Games already running keep the old behavior.

@@ -3,7 +3,7 @@
 // Luck is measured one draw at a time: your chance after the draw, minus the average over every way that draw could have gone.
 // So Heist on turn 2 with nothing to steal is worth less than Heist when it takes the winning set, and a better player never looks luckier.
 // Everything else (what got played, stolen, blocked or paid) counts as play. Sees hidden cards: never send any of it out before the game is over.
-const { COLORS, ALL } = require('./game'), MODEL = require('./odds-model.json'); // made by tools/fit-odds.js and tools/fit-odds.py
+const { COLORS, ALL, buildDeck } = require('./game'), MODEL = require('./odds-model.json'); // made by tools/fit-odds.js and tools/fit-odds.py
 const SIZE = ALL.map(c => COLORS[c].size), AT = Object.fromEntries(ALL.map((c, i) => [c, i])), SAMPLES = 200;
 const num = a => a.reduce((s, c) => s + (c ? c.value || 0 : 0), 0);
 // How close do these cards come to three full sets? Tries every way to use the wilds. -> [full sets, cards still missing]
@@ -87,11 +87,28 @@ function own(g, i, got, sure, pool, need, d) {
   const n = g.players.length, usual = total(n, sure) + need * total(n, pool) / (pool.length || 1), cards = total(n, got) - usual;
   if (watch.own) watch.own(n, got, sure, pool, need, d);
   g.odds.parts.cards[i] += cards; g.odds.parts.timing[i] += d - cards;
+  return got.map(c => pts(worth(n, c) - usual / got.length)); // what each card is worth on an average draw, in points
 }
-// moments worth telling afterwards: the biggest swings, from one draw or one card played
-function moment(g, by, how, cards, d) {
-  const m = g.odds.moments; m.push({ t: g.turnNo || 1, by: g.players[by].id, how, cards, d: d.map(x => Math.round(x * 100)) });
-  if (m.length > 10) { const size = x => Math.max(...x.d.map(Math.abs)); m.splice(m.indexOf(m.reduce((a, b) => size(b) < size(a) ? b : a)), 1); }
+// Everything that happened, in order, with what it did to each player's chance (d, in points). All of d adds up to how the game ended.
+// t: turn, by: player number, how: deal, pass, draw, prop, bank, play, move or end, c: card ids, w: usual worth of each drawn card,
+// x: cards played on top (a Nope!, Double Up), r: what came of it (paid, stolen, blocked)
+const pts = x => Math.round(x * 1e4) / 100;
+function log(g, e, d) { const l = g.odds.log; if (l.length < 900) l.push({ t: g.odds.turn, ...e, d: d.map(pts) }); }
+// the play that was going on is settled; without one, the change came from moving a wild or ending the turn
+function close(g, now, how) {
+  const o = g.odds, d = now.map((x, i) => x - o.last[i]);
+  if (o.now) log(g, o.now, d); else if (d.some(x => Math.abs(x) > 1e-9)) log(g, { by: o.who, how }, d);
+  o.now = null;
+}
+// a card was just played or banked
+function shown(g, by, card, how) {
+  const o = g.odds, i = g.players.findIndex(p => p.id === by); if (!o.log) return;
+  if (o.now) o.now.x = [...(o.now.x || []), [i, card.id]]; else o.now = { by: i, how, c: [card.id] };
+}
+// money or cards changed hands, or a play was blocked
+function result(g, fx) {
+  const o = g.odds, at = id => g.players.findIndex(p => p.id === id); if (!o.log || !o.now) return;
+  o.now.r = [...(o.now.r || []), { k: fx.kind, f: at(fx.from), t: at(fx.to), m: fx.amount, col: fx.color, c: fx.kind === 'blocked' ? undefined : fx.cards.map(c => c.id) }];
 }
 // the chance moved because of the cards played, stolen, paid or blocked during `who`'s turn
 function turns(g, now) {
@@ -113,13 +130,14 @@ function redeal(g, i) {
 // the opening hands and who goes first: everyone starts level
 function open(g) {
   const n = g.players.length, zero = () => g.players.map(() => 0);
-  g.odds = { luck: zero(), run: [], parts: Object.fromEntries(PARTS.map(k => [k, zero()])), moments: [], last: null, who: null };
+  g.odds = { luck: zero(), run: [], parts: Object.fromEntries(PARTS.map(k => [k, zero()])), log: [], turn: 0, now: null, last: null, who: null };
   const t = Object.create(g, { turnNo: { value: 1 }, playsLeft: { value: 3 } }), now = average(t, g.cur, 2, g.cur.hand, g.deck, g.discard);
-  g.odds.last = now;
+  g.odds.last = now; const w = [], fit = [];
   now.forEach((x, i) => {
     const d = x - redeal(t, i), hand = g.players[i].hand;
-    own(g, i, hand, [], [...g.deck, ...hand], hand.length, d); g.odds.parts.draws[i] += x - 1 / n - d; g.odds.luck[i] = x - 1 / n;
+    w.push(own(g, i, hand, [], [...g.deck, ...hand], hand.length, d)); fit.push(pts(d)); g.odds.parts.draws[i] += x - 1 / n - d; g.odds.luck[i] = x - 1 / n;
   });
+  log(g, { how: 'deal', hands: g.players.map(p => p.hand.map(c => c.id)), w, own: fit }, now.map(x => x - 1 / n));
 }
 // after any draw; `was` is the hand, deck and discards from just before it
 function drew(g, p, k, was) {
@@ -127,25 +145,25 @@ function drew(g, p, k, was) {
   const now = chances(g), before = first ? o.last : average(g, p, k, was.hand, was.deck, was.discard), i = g.players.indexOf(p), d = now.map((x, j) => x - before[j]);
   d.forEach((x, j) => { o.luck[j] += x; });
   o.run.push(now.map(x => Math.round(x * 100))); if (o.run.length > 100) o.run.shift(); // win chances through the game, for looking back at it
-  if (!o.parts) return; // a game that started before the parts existed
-  turns(g, before); o.last = now; o.who = i;
+  if (!o.log) return; // a game that started before the log existed
+  if (o.who === null && g.passes) log(g, { how: 'pass', hands: g.players.map(x => g.passes[x.id]) }, before.map((x, j) => x - o.last[j])); else close(g, before, 'end');
+  const more = o.turn === g.turnNo; turns(g, before); o.last = now; o.who = i; o.turn = g.turnNo;
   const got = p.hand.slice(was.hand.length), short = k > was.deck.length;
-  own(g, i, got, short ? was.deck : [], short ? was.discard : was.deck, short ? got.length - was.deck.length : got.length, d[i]);
+  const w = own(g, i, got, short ? was.deck : [], short ? was.discard : was.deck, short ? got.length - was.deck.length : got.length, d[i]);
   d.forEach((x, j) => { if (j !== i) o.parts.draws[j] += x; });
-  moment(g, i, 'draw', got, d);
+  log(g, { by: i, how: 'draw', c: got.map(c => c.id), w, more: more || undefined }, d);
 }
-// after every move that settled: what the last card played did to everyone's chances
+// after every move that settled: what it did to everyone's chances
 function moved(g) {
-  const o = g.odds; if (!o.parts || g.phase === 'pass' || g.pending || (g.phase !== 'play' && g.phase !== 'over')) return;
-  const lp = g.lastPlay, now = chances(g), d = now.map((x, i) => x - o.last[i]);
-  if (lp && lp.seq !== o.seq && lp.turn === g.turnNo) { moment(g, g.players.findIndex(p => p.id === lp.by), lp.how, [lp.card], d); o.seq = lp.seq; }
-  turns(g, now);
+  if (!g.odds.log || g.phase === 'pass' || g.pending || (g.phase !== 'play' && g.phase !== 'over')) return;
+  const now = chances(g); close(g, now, 'move'); turns(g, now);
 }
 // wins each player's luck was worth: an even share, plus every lucky or unlucky draw at the table. Adds up to 1; can pass 0 or 1 when good play turned it around
 function luckyWins(g) { return Object.fromEntries(g.players.map((p, i) => [p.id, 1 / g.players.length + g.odds.luck[i]])); }
-// the whole story, for the end screen: each player's parts in points (they add up from an even share to 100 or 0) and the biggest moments
+const swing = e => Math.max(...e.d.map(Math.abs)), moments = g => g.odds.log.filter(e => e.c).sort((a, b) => swing(b) - swing(a)).slice(0, 10); // the biggest swings from one draw or one play
+// the whole story, for the end screen: each player's parts in points (they add up from an even share to 100 or 0), the full log and the cards in it
 function story(g) {
-  if (!g.odds || !g.odds.parts || g.phase !== 'over') return null;
-  return { parts: Object.fromEntries(g.players.map((p, i) => [p.id, Object.fromEntries(PARTS.map(k => [k, g.odds.parts[k][i] * 100]))])), moments: g.odds.moments };
+  if (!g.odds || !g.odds.log || g.phase !== 'over') return null;
+  return { parts: Object.fromEntries(g.players.map((p, i) => [p.id, Object.fromEntries(PARTS.map(k => [k, g.odds.parts[k][i] * 100]))])), log: g.odds.log, cards: Object.fromEntries(buildDeck().map(c => [c.id, c])) };
 }
-module.exports = { features, chances, open, drew, moved, luckyWins, story, kind, watch, PARTS };
+module.exports = { features, chances, open, drew, moved, shown, result, luckyWins, story, moments, kind, watch, PARTS };
