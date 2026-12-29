@@ -3,7 +3,7 @@
 Newest entry first. Every AI adds one when it stops working.
 
 ## 2026-12-29 · Claude (whole-table luck score, Pass 3)
-- **State:** committed locally on `claude/luck-score-fix`, not pushed. A push restarts the server, so wait for Nick's OK.
+- **State:** live since 2026-12-29.
 - **Luck score:** `odds.js` works out everyone's win chance from the whole table (sets, banks, hands, turn, what's left in the deck). At every draw it compares the actual card with 200 random ones from the same deck, and adds the difference to that game's luck. Everything else counts as play. The end screen shows Luck (points gained or lost) instead of Deal. Vs luck works as before.
 - **Hidden cards:** `g.odds` knows everything. It is not in `view()`; keep it that way.
 - **Model:** `odds-model.json`, fitted on 84,000 bot games with `tools/fit-odds.js` and `tools/fit-odds.py`. Refit if the rules or cards change.
