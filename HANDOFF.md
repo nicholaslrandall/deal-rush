@@ -7,6 +7,7 @@ Newest entry first. Every AI adds one when it stops working.
 - **Nope! wait:** a play used to go straight through unless the target held a Nope!, so a pause gave it away. Now `hold` games stop at every play that could be Noped, and `armHold` in `server.js` lets it go after 3 to 5 seconds. Someone with a Nope! who says no early is kept secret until then (`room.holds`, never sent out). Playing a Nope! lands at once, and the answer to it gets the same wait. Bots wait too. Games already running keep the old behavior.
 - **Known limit:** someone with a Nope! who thinks for longer than 5 seconds still gives it away.
 - **Rent and wilds:** a Rent card that can't charge because your wild is set to another color now says so, and the check button goes to moving the wild. It used to select Bank it. Banking any card that isn't cash shows a yellow warning.
+- **Picks:** cards picked to pass or discard come back after a page reload (`dr_picks`), which is what phones do when you leave the browser.
 - **Payments:** if every card you have is needed to cover a bill, it all goes without asking (`resolve` in `game.js`). Before, that only happened when you were short or exact. An any-color wild is worth 0M and still can't be used to pay.
 - **Checked:** all npm test files, new `test/nope-wait.test.js` (real timing; the rest of the table sees the same thing either way) and new cases in `table-rent.test.js`; screens at 320x568, 375x812, 1366x768, 1920x1080. Not tried on a real phone.
 

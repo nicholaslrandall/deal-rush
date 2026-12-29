@@ -45,7 +45,7 @@ srv.stdout.once('data', () => Promise.all([
   })(),
   (async () => { // charging the whole table
     const t = await table('EEEE', 'birthday', { hold: ['B'] }); assert.deepEqual(t.see('A').waiting, ['B', 'C']); t.act('B', { type: 'respond', nope: false }); await wait(500);
-    assert.deepEqual(t.see('A').waiting, ['B', 'C'], 'still looks open for both'); inWait(500 + await t.settled('A', v => v.waiting.length < 2 && v.pending.stage === 'pay'));
+    assert.deepEqual(t.see('A').waiting, ['B', 'C'], 'still looks open for both'); inWait(500 + await t.settled('B', v => v.waiting.length < 2 && v.pending.stage === 'pay')); await wait(50);
     assert.deepEqual(t.see('A').waiting, ['B'], 'C had one card, so it just went'); t.act('B', { type: 'pay', cards: [five[1].id] }); await t.settled('A'); assert.equal(t.see('A').players[0].bank.length, 3);
   })(),
   (async () => { const t = await table('FFFF', 'sly', { bots: ['B', 'C'] }); inWait(await t.settled('A')); assert.equal(took(t.see('A')), 'taken'); })(), // bots wait too

@@ -297,6 +297,7 @@ function render() {
   }
   seenNext = new Set(seen);
   if (!picking()) sel.clear();
+  else if (firstPaint && !sel.size) { const kept = S.get('dr_picks'); if (kept && kept.hand === handKey()) sel = new Set(kept.ids); } // phones reload the page when you leave the browser: your picks come back
   const el = { top: '.t-top', seats: '.t-seats', mid: '.t-mid', mine: '.t-mine', dock: '.dock', hand: '.t-held', side: '.t-side', prompt: '.t-prompt' };
   let moved = false, tall = false;
   for (const r of REGIONS) if (paint($(el[r]), r, DRAW[r])) { moved = true; if (r !== 'top' && r !== 'mid' && r !== 'prompt') tall = true; if (r === 'prompt') delete painted.paybar; }
@@ -316,6 +317,7 @@ function prevGone() { const on = new Set([...document.querySelectorAll('#app [da
 // Which cards are picked, raised or blocked is shown with classes, so choosing one never redraws the row.
 function marks() {
   const pay = V.pending && V.pending.stage === 'pay', up = pend && !pend.from ? pend.card.id : sent;
+  if (picking() && !LEARN) S.set('dr_picks', { hand: handKey(), ids: [...sel] });
   document.querySelectorAll('.t-held .card').forEach(k => {
     const id = k.dataset.cid; k.classList.toggle('sel', sel.has(id)); k.classList.toggle('up', id === up);
     if (picking()) k.setAttribute('aria-pressed', sel.has(id)); else k.removeAttribute('aria-pressed');
@@ -461,6 +463,7 @@ const mine = () => V.players.find(p => p.id === myId);
 const canPlay = () => !!V && V.turn === myId && V.phase === 'play' && !V.pending && !V.winner && !lobby.paused;
 // how many cards you have to pick out of your hand right now: to discard, or to pass to your left at the start
 const picking = () => !V || V.winner ? 0 : V.phase === 'discard' && V.turn === myId ? V.hand.length - 7 : V.phase === 'pass' && V.waiting.includes(myId) ? 3 : 0;
+const handKey = () => lobby.code + V.phase + V.hand.map(c => c.id).join();
 const leftOfMe = () => V.players[(V.players.findIndex(p => p.id === myId) + 1) % V.players.length];
 const asked = () => !!V && !V.winner && !!V.pending && V.pending.stage === 'respond' && V.pending.responder === myId;
 const pips = n => `<span class="t-pips ${n >= 2 ? 'hot' : ''}" aria-label="${n} of 3 full sets">${[0, 1, 2].map(k => `<i class="${k < n ? 'on' : ''}">★</i>`).join('')}</span>`;
