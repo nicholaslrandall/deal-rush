@@ -2,6 +2,13 @@
 
 Newest entry first. Every AI adds one when it stops working.
 
+## 2026-12-29: Game stats rebuilt around the table
+- `brain.js` reads the table (needed cards, sets to steal, what others hold, turns until they can win); `odds.js` uses it for the chart and for the worth of each card. The fixed card value table is gone: a card is priced where it was drawn, against random cards.
+- Checked on 78 tables played out 90 times each: typical miss 7.7 points, was 10.5.
+- Known gap: a Heist with nothing to steal is still priced too high on nearly empty tables. `test/pass.test.js` only asks that it is worth less than one with a target.
+- Grading of choices was tried and removed: moves it called 10-point mistakes cost about 1 point when played out.
+- Retrain: `tools/self-play.js`, then `tools/fit-model.py`.
+
 ## 2026-12-29 · Claude (full game stats)
 - **State:** live since 2026-12-29.
 - **What:** the end screen button is now "Full game stats" with four tabs (`public/stats.js`): Overview (win chance chart, where the result came from, biggest moments), Turns (every draw and play and what it did to each player's chance), Cards (each player's cards, usual value and timing, drawn against average) and Players (counts, money, stealing, best and worst play).

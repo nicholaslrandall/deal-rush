@@ -373,7 +373,8 @@ body.learn #toast.show{opacity:1}
 .stats svg polyline{fill:none;stroke-width:2.5;stroke-linejoin:round}
 .stats svg .grid{stroke:#ffffff1f}
 .stats svg .hair{stroke:#ffffff80}
-.stats svg circle{stroke:#0f2d23;stroke-width:2}
+.stats svg .dot{stroke:#0f2d23;stroke-width:2}
+.stats svg .big{fill:#0f2d23;stroke-width:2.5}
 .stats .tipbox{position:absolute;top:8px;width:200px;padding:8px 10px;border-radius:10px;background:#081a14f2;border:1px solid #ffffff33;font-size:13px;pointer-events:none}
 .stats .tipbox .v{display:flex;align-items:center}
 .stats .tipbox .v b{margin-left:auto}

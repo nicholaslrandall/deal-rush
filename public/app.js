@@ -552,7 +552,7 @@ function scoreHTML() {
   const vs = t => { if (!t) return '–'; const d = Math.round((t.w - t.x) * 100) / 100; return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(2); };
   const extra = m => !any ? '' : `${deal ? `<em>${deal[m.id] === undefined ? '–' : pts(deal[m.id] - 1 / Object.keys(deal).length)}</em>` : ''}<em class="${luck[m.id] && luck[m.id].w > luck[m.id].x ? 'up' : ''}">${vs(luck[m.id])}</em>`;
   return `<div class="score"><div class="sh">🏆 Scoreboard · ${lobby.games} game${lobby.games > 1 ? 's' : ''}</div>
-    ${any ? `<div class="sr cols"><span></span>${deal ? '<em>Luck</em>' : ''}<em>Vs luck</em><b>Wins</b></div>` : ''}${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)} ${lvTag(m.id)}</span>${extra(m)}<b>${n}</b>${story && story.parts[m.id] ? `<small>${verdict(story.parts[m.id])}</small>` : ''}</div>`).join('')}
+    ${any ? `<div class="sr cols"><span></span>${deal ? '<em>Luck</em>' : ''}<em>Vs luck</em><b>Wins</b></div>` : ''}${rows.map(([m, n], i) => `<div class="sr ${m.id === myId ? 'me' : ''}"><span>${i === 0 && n ? '👑 ' : ''}${esc(m.name)} ${lvTag(m.id)}</span>${extra(m)}<b>${n}</b>${story && story.parts[m.id] ? `<small>${verdict(m.id)}</small>` : ''}</div>`).join('')}
     ${any ? `<p class="sn">${deal ? '<b>Luck:</b> how much the draws helped or hurt your chance to win this game, given everything on the table at the time. ' : ''}<b>Vs luck:</b> your wins minus what luck alone was worth. Highest played best.</p>` : ''}${story ? `<button class="btn small" ${on(() => showStats())}>📊 Full game stats</button>` : ''}</div>`;
 }
 function pauseHTML() {
